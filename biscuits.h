@@ -120,6 +120,17 @@ extern "C" {
 #define BS_MAX_DEPTH 16
 #endif
 
+/* The Block message's `version` field, and the datalog format versions this
+ * build implements: v3.0 is encoded as 3 and v3.3 as 6.
+ *
+ * Here rather than beside the other Block field numbers because the container
+ * has to refuse an unsupported block before any of the code that knows the
+ * schema runs. "An implementation must refuse a token containing blocks with
+ * a newer format than the range they know" -- and with an older one. */
+#define BS_F_BLOCK_VERSION 3U
+#define BS_DATALOG_VERSION_MIN 3U
+#define BS_DATALOG_VERSION_MAX 6U
+
 /* Maximum number of blocks in a token, authority included. A Biscuit is
  * attenuated by appending blocks, so this bounds how far a token may have
  * travelled. Each block costs a signature verification.
@@ -3318,9 +3329,43 @@ static void bs_put_hex(bs_writer *w, bs_span s) {
  * a private dialect.
  *
  * UTF-8 passes through byte for byte for the same reason. */
+/* A string literal, with the one escape the grammar defines.
+ *
+ * "any printable UTF-8 character except `\"` which must be escaped as
+ * `\\\"`". Writing the quote raw produces source that does not parse back --
+ * the literal ends early and the rest becomes syntax -- so a block containing
+ * a quote could not be rendered and read again. No sample in the
+ * specification's suite contains one, which is why this went unnoticed. */
 static void bs_put_string(bs_writer *w, bs_span s) {
+  size_t i;
+  size_t run = 0;
+
   bs_put_byte(w, (uint8_t)'"');
-  bs_put_span(w, s);
+  for (i = 0; i < s.n; i++) {
+    uint8_t c = 0;
+    if (!bs_span_at(s, i, &c)) {
+      break;
+    }
+    if (c != (uint8_t)'"') {
+      run++;
+      continue;
+    }
+    {
+      bs_span chunk = bs_span_make(NULL, 0);
+      if (run > 0U && bs_span_slice(s, i - run, run, &chunk)) {
+        bs_put_span(w, chunk);
+      }
+    }
+    run = 0;
+    bs_put_byte(w, (uint8_t)'\\');
+    bs_put_byte(w, (uint8_t)'"');
+  }
+  {
+    bs_span chunk = bs_span_make(NULL, 0);
+    if (run > 0U && bs_span_slice(s, s.n - run, run, &chunk)) {
+      bs_put_span(w, chunk);
+    }
+  }
   bs_put_byte(w, (uint8_t)'"');
 }
 
@@ -3797,7 +3842,9 @@ BS_API bs_status bs_term_print(bs_writer *w, const bs_symbols *sym,
 
 #define BS_F_BLOCK_SYMBOLS 1U
 #define BS_F_BLOCK_CONTEXT 2U
-#define BS_F_BLOCK_VERSION 3U
+/* BS_F_BLOCK_VERSION and the range this build implements are in
+ * 10_config.inc: the container refuses an unsupported block before anything
+ * here runs, and that check precedes this file. */
 #define BS_F_BLOCK_FACTS 4U
 #define BS_F_BLOCK_RULES 5U
 #define BS_F_BLOCK_CHECKS 6U
@@ -5611,6 +5658,43 @@ static bs_status bs_predicate_load(bs_world *w, bs_symtab *syms,
   return bs_terms_expand(w, syms, from, at);
 }
 
+/* The datalog format a block declares, checked against what this build
+ * implements.
+ *
+ * "An implementation must refuse a token containing blocks with a newer
+ * format than the range they know" -- and with an older one. Checked here, on
+ * the interpretation path, rather than in the container: a block whose
+ * signature does not verify is never interpreted, and the container must be
+ * able to decode a token far enough to report that its signature is wrong.
+ *
+ * Refusing matters because the alternative is silent: a block declaring a
+ * format this build does not implement would otherwise be read with the rules
+ * of a different one, and a field that means one thing here and another there
+ * is how a check comes to mean something its author did not write. */
+static bs_status bs_block_version_check(bs_span block) {
+  bs_cursor c = bs_cursor_make(block);
+  bs_pb_field f;
+  int seen = 0;
+
+  while (!bs_cursor_done(&c)) {
+    if (!bs_pb_next(&c, &f)) {
+      return BS_ERR_MALFORMED;
+    }
+    if (f.number != BS_F_BLOCK_VERSION || f.wire != BS_PB_VARINT) {
+      continue;
+    }
+    if (f.varint < (uint64_t)BS_DATALOG_VERSION_MIN ||
+        f.varint > (uint64_t)BS_DATALOG_VERSION_MAX) {
+      return BS_ERR_UNSUPPORTED;
+    }
+    seen = 1;
+  }
+  if (!seen) {
+    return BS_ERR_MALFORMED; /* each block carries its own version */
+  }
+  return BS_OK;
+}
+
 /* Load every fact a block states, tagged with that block as its origin.
  *
  * `from` is the table the block's own indices are numbered against: its own
@@ -5628,6 +5712,13 @@ BS_API bs_status bs_world_load_facts(bs_world *w, bs_symtab *syms,
   }
   if (block_index >= (size_t)BS_MAX_BLOCKS) {
     return BS_ERR_LIMIT;
+  }
+
+  {
+    bs_status vst = bs_block_version_check(block);
+    if (vst != BS_OK) {
+      return vst;
+    }
   }
 
   c = bs_cursor_make(block);
@@ -6202,6 +6293,13 @@ BS_API bs_status bs_world_load_logic(bs_world *w, bs_symtab *syms,
     return BS_ERR_LIMIT;
   }
 
+  {
+    bs_status vst = bs_block_version_check(block);
+    if (vst != BS_OK) {
+      return vst;
+    }
+  }
+
   /* What this block trusts, before any rule states its own preference. */
   st = bs_block_trust_load(t, tab, block_index, block, &block_trust);
   if (st != BS_OK) {
@@ -6522,6 +6620,7 @@ static bs_status bs_re_tokenise(bs_regex *re, bs_span p, bs_re_tok *out,
   size_t i = 0;
   size_t n = 0;
   int prev_atom = 0; /* whether a concatenation may precede the next token */
+  int prev_quantifier = 0; /* the previous token was `*`, `+` or `?` */
 
   while (i < p.n) {
     uint8_t c = p.p[i];
@@ -6542,20 +6641,43 @@ static bs_status bs_re_tokenise(bs_regex *re, bs_span p, bs_re_tok *out,
       t.kind = (uint8_t)BS_RE_T_RPAREN;
       i++;
       prev_atom = 1;
+      prev_quantifier = 0;
       goto emit;
     case (uint8_t)'|':
       t.kind = (uint8_t)BS_RE_T_ALT;
       i++;
       prev_atom = 0;
+      prev_quantifier = 0;
       goto emit;
     case (uint8_t)'*':
     case (uint8_t)'+':
     case (uint8_t)'?':
+      /* A quantifier with nothing to repeat is a syntax error, not a literal.
+       *
+       * And a `?` directly after another quantifier is the lazy marker, which
+       * changes which match an engine prefers and not whether one exists --
+       * so for a yes/no test it is absorbed. Treating it as a second
+       * quantifier instead made `X+?` compile to `(X+)?`, which matches the
+       * empty string: a pattern demanding at least one repetition would then
+       * match every subject, because the search is unanchored. Any other
+       * doubled quantifier is refused rather than guessed at. */
+      if (!prev_atom) {
+        return BS_ERR_MALFORMED;
+      }
+      if (prev_quantifier) {
+        if (c != (uint8_t)'?') {
+          return BS_ERR_MALFORMED;
+        }
+        i++;
+        prev_quantifier = 0; /* `X+??` is not a spelling of anything */
+        continue;
+      }
       t.kind = (c == (uint8_t)'*')   ? (uint8_t)BS_RE_T_STAR
                : (c == (uint8_t)'+') ? (uint8_t)BS_RE_T_PLUS
                                      : (uint8_t)BS_RE_T_OPT;
       i++;
       prev_atom = 1;
+      prev_quantifier = 1;
       goto emit;
     case (uint8_t)'{':
       /* Repetition counts are not implemented. Refused, so a pattern using
@@ -6628,6 +6750,7 @@ static bs_status bs_re_tokenise(bs_regex *re, bs_span p, bs_re_tok *out,
       n++;
     }
     prev_atom = (t.kind != (uint8_t)BS_RE_T_LPAREN);
+    prev_quantifier = 0;
 
   emit:
     if (n >= (size_t)BS_RE_MAX_TOKENS) {
@@ -6954,7 +7077,13 @@ static void bs_re_add(bs_regex *re, uint32_t pc, uint32_t *list, size_t *n,
  * Unanchored, like the reference: a new thread starts at every position, all
  * of them advanced together. One pass, no backtracking, and the work is
  * bounded by pattern length times input length however hostile either is. */
-static bs_status bs_re_search(bs_regex *re, bs_span text, int *out) {
+/* The simulation is linear in the subject, but its constant is the program
+ * size -- and a token chooses both. One `.matches()` costing one step made
+ * the work budget say nothing at all about regex evaluation, which is the
+ * fifth attacker-scaled loop in the library and the one whose whole design
+ * rationale is that it cannot be made to blow up. Linear is not free. */
+static bs_status bs_re_search(bs_world *w, bs_regex *re, bs_span text,
+                              int *out) {
   uint32_t *cur = re->cur;
   uint32_t *next = re->next;
   uint8_t *seen = re->seen;
@@ -6983,6 +7112,13 @@ static bs_status bs_re_search(bs_regex *re, bs_span text, int *out) {
   for (pos = 0; pos < text.n; pos++) {
     uint8_t c = text.p[pos];
     size_t j;
+
+    /* One step per instruction the position costs: the thread lists are
+     * bounded by the program, so this is the real work. */
+    bs_spend(w, re->count);
+    if (bs_exhausted(w)) {
+      return BS_ERR_LIMIT;
+    }
 
     nnext = 0;
     for (k = 0; k < re->count; k++) {
@@ -7040,8 +7176,9 @@ static bs_status bs_re_search(bs_regex *re, bs_span text, int *out) {
  * recompiles its pattern a thousand times, which is the honest trade for now:
  * a cache is state, and state that outlives one expression is the thing this
  * design has been avoiding everywhere else. */
-static bs_status bs_re_match(const bs_symtab *syms, bs_arena *arena,
-                             bs_term subject, bs_term pattern, int *out) {
+static bs_status bs_re_match(bs_world *w, const bs_symtab *syms,
+                             bs_arena *arena, bs_term subject, bs_term pattern,
+                             int *out) {
   bs_span text;
   bs_span pat;
   bs_regex *re;
@@ -7059,7 +7196,7 @@ static bs_status bs_re_match(const bs_symtab *syms, bs_arena *arena,
   if (st != BS_OK) {
     return st;
   }
-  return bs_re_search(re, text, out);
+  return bs_re_search(w, re, text, out);
 }
 
 /* ===========================================================================
@@ -7227,6 +7364,15 @@ static int bs_term_eq(bs_world *w, bs_term a, bs_term b) {
       continue;
     case BS_T_NULL:
       last = 1; /* null is always equal to itself */
+      d--;
+      continue;
+    case BS_T_CLOSURE:
+      /* A closure is not a value and has no equality. Its `as.list.at` is an
+       * index into the OPCODE pool, so letting it fall through to the
+       * container path below would read the term pool at an offset that means
+       * something else entirely. The parser never builds such a comparison,
+       * but the wire format can carry one. */
+      last = 0;
       d--;
       continue;
     default:
@@ -8068,7 +8214,7 @@ again:
         st = BS_ERR_TYPE;
         goto failed;
       }
-      st = bs_re_match(e->syms, e->arena, a, b, &flag);
+      st = bs_re_match(e->w, e->syms, e->arena, a, b, &flag);
       if (st == BS_OK) {
         st = bs_push(e, bs_bool(flag));
       }
@@ -8457,6 +8603,52 @@ static bs_status bs_head_instantiate(bs_world *w, const bs_rule *r,
   return BS_OK;
 }
 
+/* A set is a set.
+ *
+ * "A _set_ is a deduplicated list of terms of the same type. It cannot contain
+ * variables or other sets." The wire format cannot express that constraint, so
+ * nothing stops a block from encoding {1, 1} or {1, "a"} or a set of sets --
+ * and a restriction written over a set is then defeated by spelling the set
+ * differently. `{1,1}.length()` answering 2 is the mild version; a check
+ * comparing two sets for equality that disagrees with the reference on which
+ * sets are equal is the sharp one.
+ *
+ * Checked once over the whole world rather than at each load site, so the
+ * text parser and the wire loader are held to it identically. */
+static bs_status bs_world_check_sets(bs_world *w) {
+  size_t i;
+
+  for (i = 0; i < w->term_count; i++) {
+    bs_term set = w->terms[i];
+    uint32_t a;
+
+    if (set.kind != (uint8_t)BS_T_SET) {
+      continue;
+    }
+    for (a = 0; a < set.as.list.count; a++) {
+      bs_term x = w->terms[set.as.list.at + a];
+      uint32_t b;
+
+      if (x.kind == (uint8_t)BS_T_VARIABLE || x.kind == (uint8_t)BS_T_SET) {
+        return BS_ERR_MALFORMED;
+      }
+      if (x.kind != w->terms[set.as.list.at].kind) {
+        return BS_ERR_MALFORMED; /* not all of one type */
+      }
+      for (b = a + 1U; b < set.as.list.count; b++) {
+        bs_spend(w, 1U);
+        if (bs_exhausted(w)) {
+          return BS_ERR_LIMIT;
+        }
+        if (bs_term_eq(w, x, w->terms[set.as.list.at + b])) {
+          return BS_ERR_MALFORMED; /* not deduplicated */
+        }
+      }
+    }
+  }
+  return BS_OK;
+}
+
 /* The origin bit a rule's own block stands for. The authorizer has a bit
  * reserved rather than a position, so its index is never shifted. */
 static bs_origin bs_rule_origin(const bs_rule *r) {
@@ -8738,6 +8930,12 @@ BS_API bs_status bs_world_run(bs_world *w, bs_symtab *syms, bs_arena *a,
   if (sv == NULL) {
     return BS_ERR_NOMEM;
   }
+  {
+    bs_status st = bs_world_check_sets(w);
+    if (st != BS_OK) {
+      return st;
+    }
+  }
   return bs_world_run_with(w, syms, a, max_iterations, sv);
 }
 
@@ -8810,6 +9008,7 @@ typedef struct bs_token_t {
   bs_span text;    /* identifiers, variables, strings: the bytes themselves */
   int64_t integer; /* BS_TK_INTEGER */
   uint64_t date;   /* BS_TK_DATE, seconds since the epoch */
+  int escaped;     /* BS_TK_STRING: `text` still holds an escape to decode */
   size_t at;       /* offset in the source, for reporting */
 } bs_token_t;
 
@@ -9014,11 +9213,18 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
                : BS_ERR_MALFORMED;
   }
 
-  /* A string. Escapes match what the printer does *not* emit, so they exist
-   * for hand-written source rather than for round-tripping. */
+  /* A string.
+   *
+   * The specification's grammar allows "any printable UTF-8 character except
+   * `\"` which must be escaped as `\\\"`" -- so an escaped quote is not an
+   * exotic input, it is the only way to write a quote at all. The span
+   * recorded here is the raw source; `escaped` tells the parser it has to
+   * decode before interning, because a symbol table holding the two bytes
+   * `\\"` is a different string from one holding `"`. */
   if (c == (uint8_t)'"') {
     l->pos++;
     start = l->pos;
+    t->escaped = 0;
     while (bs_span_at(l->src, l->pos, &c)) {
       if (c == (uint8_t)'"') {
         t->kind = (uint8_t)BS_TK_STRING;
@@ -9032,6 +9238,9 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
         l->pos++;
         if (!bs_span_at(l->src, l->pos, &c)) {
           return BS_ERR_MALFORMED;
+        }
+        if (c == (uint8_t)'"') {
+          t->escaped = 1;
         }
       }
       l->pos++;
@@ -9442,15 +9651,63 @@ static int bs_p_unhex(bs_span text, uint8_t *out, size_t cap) {
   return 1;
 }
 
+/* Decode the escapes a string literal carries, into the arena.
+ *
+ * The specification mandates exactly one: `\"` for a quote. A backslash
+ * before anything else is a literal backslash, which is what the grammar's
+ * "any printable UTF-8 character except `"`" leaves it as. Decoding more than
+ * the specification defines would make this dialect reject sources the
+ * reference accepts. */
+static bs_status bs_p_unescape(bs_parser *p, bs_span in, bs_span *out) {
+  uint8_t *buf =
+      (uint8_t *)bs_arena_alloc(p->arena, (in.n == 0U) ? 1U : in.n, 1U);
+  size_t n = 0;
+  size_t i = 0;
+
+  if (buf == NULL) {
+    return BS_ERR_NOMEM;
+  }
+  while (i < in.n) {
+    uint8_t c = 0;
+    uint8_t next = 0;
+    if (!bs_span_at(in, i, &c)) {
+      return BS_ERR_MALFORMED;
+    }
+    if (c == (uint8_t)'\\' && bs_span_at(in, i + 1U, &next) &&
+        next == (uint8_t)'"') {
+      buf[n] = (uint8_t)'"';
+      i += 2U;
+    } else {
+      buf[n] = c;
+      i++;
+    }
+    n++;
+  }
+  *out = bs_span_make(buf, n);
+  return BS_OK;
+}
+
 /* A scalar: everything that is not a container. */
 static bs_status bs_p_scalar(bs_parser *p, bs_term *out) {
   bs_status st;
 
   switch (p->tok.kind) {
-  case BS_TK_STRING:
+  case BS_TK_STRING: {
+    bs_span text = p->tok.text;
     out->kind = (uint8_t)BS_T_STRING;
-    st = bs_symtab_intern(p->syms, p->tok.text, &out->as.sym);
+    if (p->tok.escaped) {
+      /* `\"` denotes one quote. Interning the two source bytes instead
+       * makes the literal name a different string than the one it means --
+       * and since a token's symbol table is attacker-chosen, a block could
+       * then satisfy a policy naming a string it does not contain. */
+      st = bs_p_unescape(p, text, &text);
+      if (st != BS_OK) {
+        return st;
+      }
+    }
+    st = bs_symtab_intern(p->syms, text, &out->as.sym);
     return (st == BS_OK) ? bs_p_advance_after_operand(p) : st;
+  }
   case BS_TK_VARIABLE:
     out->kind = (uint8_t)BS_T_VARIABLE;
     st = bs_symtab_intern(p->syms, p->tok.text, &out->as.sym);
@@ -10923,6 +11180,10 @@ BS_API bs_status bs_authorize(bs_world *w, bs_symtab *syms, bs_arena *a,
   sv = bs_solver_new(a);
   if (sv == NULL) {
     return BS_ERR_NOMEM;
+  }
+  st = bs_world_check_sets(w);
+  if (st != BS_OK) {
+    return st;
   }
   st = bs_world_run_with(w, syms, a, max_iterations, sv);
   if (st != BS_OK) {

@@ -113,15 +113,63 @@ static int bs_p_unhex(bs_span text, uint8_t *out, size_t cap) {
   return 1;
 }
 
+/* Decode the escapes a string literal carries, into the arena.
+ *
+ * The specification mandates exactly one: `\"` for a quote. A backslash
+ * before anything else is a literal backslash, which is what the grammar's
+ * "any printable UTF-8 character except `"`" leaves it as. Decoding more than
+ * the specification defines would make this dialect reject sources the
+ * reference accepts. */
+static bs_status bs_p_unescape(bs_parser *p, bs_span in, bs_span *out) {
+  uint8_t *buf =
+      (uint8_t *)bs_arena_alloc(p->arena, (in.n == 0U) ? 1U : in.n, 1U);
+  size_t n = 0;
+  size_t i = 0;
+
+  if (buf == NULL) {
+    return BS_ERR_NOMEM;
+  }
+  while (i < in.n) {
+    uint8_t c = 0;
+    uint8_t next = 0;
+    if (!bs_span_at(in, i, &c)) {
+      return BS_ERR_MALFORMED;
+    }
+    if (c == (uint8_t)'\\' && bs_span_at(in, i + 1U, &next) &&
+        next == (uint8_t)'"') {
+      buf[n] = (uint8_t)'"';
+      i += 2U;
+    } else {
+      buf[n] = c;
+      i++;
+    }
+    n++;
+  }
+  *out = bs_span_make(buf, n);
+  return BS_OK;
+}
+
 /* A scalar: everything that is not a container. */
 static bs_status bs_p_scalar(bs_parser *p, bs_term *out) {
   bs_status st;
 
   switch (p->tok.kind) {
-  case BS_TK_STRING:
+  case BS_TK_STRING: {
+    bs_span text = p->tok.text;
     out->kind = (uint8_t)BS_T_STRING;
-    st = bs_symtab_intern(p->syms, p->tok.text, &out->as.sym);
+    if (p->tok.escaped) {
+      /* `\"` denotes one quote. Interning the two source bytes instead
+       * makes the literal name a different string than the one it means --
+       * and since a token's symbol table is attacker-chosen, a block could
+       * then satisfy a policy naming a string it does not contain. */
+      st = bs_p_unescape(p, text, &text);
+      if (st != BS_OK) {
+        return st;
+      }
+    }
+    st = bs_symtab_intern(p->syms, text, &out->as.sym);
     return (st == BS_OK) ? bs_p_advance_after_operand(p) : st;
+  }
   case BS_TK_VARIABLE:
     out->kind = (uint8_t)BS_T_VARIABLE;
     st = bs_symtab_intern(p->syms, p->tok.text, &out->as.sym);

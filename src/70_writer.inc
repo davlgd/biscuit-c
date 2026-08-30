@@ -137,9 +137,43 @@ static void bs_put_hex(bs_writer *w, bs_span s) {
  * a private dialect.
  *
  * UTF-8 passes through byte for byte for the same reason. */
+/* A string literal, with the one escape the grammar defines.
+ *
+ * "any printable UTF-8 character except `\"` which must be escaped as
+ * `\\\"`". Writing the quote raw produces source that does not parse back --
+ * the literal ends early and the rest becomes syntax -- so a block containing
+ * a quote could not be rendered and read again. No sample in the
+ * specification's suite contains one, which is why this went unnoticed. */
 static void bs_put_string(bs_writer *w, bs_span s) {
+  size_t i;
+  size_t run = 0;
+
   bs_put_byte(w, (uint8_t)'"');
-  bs_put_span(w, s);
+  for (i = 0; i < s.n; i++) {
+    uint8_t c = 0;
+    if (!bs_span_at(s, i, &c)) {
+      break;
+    }
+    if (c != (uint8_t)'"') {
+      run++;
+      continue;
+    }
+    {
+      bs_span chunk = bs_span_make(NULL, 0);
+      if (run > 0U && bs_span_slice(s, i - run, run, &chunk)) {
+        bs_put_span(w, chunk);
+      }
+    }
+    run = 0;
+    bs_put_byte(w, (uint8_t)'\\');
+    bs_put_byte(w, (uint8_t)'"');
+  }
+  {
+    bs_span chunk = bs_span_make(NULL, 0);
+    if (run > 0U && bs_span_slice(s, s.n - run, run, &chunk)) {
+      bs_put_span(w, chunk);
+    }
+  }
   bs_put_byte(w, (uint8_t)'"');
 }
 

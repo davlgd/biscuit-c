@@ -164,6 +164,10 @@ BS_API bs_status bs_authorize(bs_world *w, bs_symtab *syms, bs_arena *a,
   if (sv == NULL) {
     return BS_ERR_NOMEM;
   }
+  st = bs_world_check_sets(w);
+  if (st != BS_OK) {
+    return st;
+  }
   st = bs_world_run_with(w, syms, a, max_iterations, sv);
   if (st != BS_OK) {
     return st;

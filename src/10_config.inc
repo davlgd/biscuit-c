@@ -41,6 +41,17 @@
 #define BS_MAX_DEPTH 16
 #endif
 
+/* The Block message's `version` field, and the datalog format versions this
+ * build implements: v3.0 is encoded as 3 and v3.3 as 6.
+ *
+ * Here rather than beside the other Block field numbers because the container
+ * has to refuse an unsupported block before any of the code that knows the
+ * schema runs. "An implementation must refuse a token containing blocks with
+ * a newer format than the range they know" -- and with an older one. */
+#define BS_F_BLOCK_VERSION 3U
+#define BS_DATALOG_VERSION_MIN 3U
+#define BS_DATALOG_VERSION_MAX 6U
+
 /* Maximum number of blocks in a token, authority included. A Biscuit is
  * attenuated by appending blocks, so this bounds how far a token may have
  * travelled. Each block costs a signature verification.

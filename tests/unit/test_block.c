@@ -55,6 +55,15 @@ static void put_term_string(buf *w, uint32_t field, uint64_t symbol) {
   put_bytes(w, field, t.b, t.n);
 }
 
+/* Start a Block, with the datalog version every conforming block carries.
+ * The loader refuses a block without one, so a fixture that omits it is
+ * testing a token no implementation would accept. */
+static void begin_block(buf *b) {
+  b->n = 0;
+  put_tag(b, BS_F_BLOCK_VERSION, BS_PB_VARINT);
+  put_varint(b, BS_DATALOG_VERSION_MAX);
+}
+
 /* A SignedBlock whose payload is the given Block bytes. */
 static void put_block(buf *w, uint32_t field, const buf *payload) {
   buf inner;
@@ -112,10 +121,10 @@ static void test_symbol_indices_span_the_whole_token(void) {
   /* Block 0 contributes two symbols, block 1 contributes two more. The second
    * block's first symbol must be index 1026, not 1024: the numbering is
    * token-wide and continues across blocks. */
-  b0.n = 0;
+  begin_block(&b0);
   put_string_field(&b0, BS_F_BLOCK_SYMBOLS, "alpha");
   put_string_field(&b0, BS_F_BLOCK_SYMBOLS, "beta");
-  b1.n = 0;
+  begin_block(&b1);
   put_string_field(&b1, BS_F_BLOCK_SYMBOLS, "gamma");
   put_string_field(&b1, BS_F_BLOCK_SYMBOLS, "delta");
 
@@ -612,7 +621,7 @@ static void put_fact_block(buf *w, uint64_t name, const buf *terms) {
   }
   fact.n = 0;
   put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
-  w->n = 0;
+  begin_block(w);
   put_bytes(w, BS_F_BLOCK_FACTS, fact.b, fact.n);
 }
 
@@ -724,7 +733,7 @@ static void test_load_rejects_malformed_facts(void) {
 
   /* A fact with no predicate. */
   fact.n = 0;
-  block.n = 0;
+  begin_block(&block);
   put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
   CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
 
@@ -733,7 +742,7 @@ static void test_load_rejects_malformed_facts(void) {
   put_term_string(&pred, BS_F_PREDICATE_TERMS, 1024U);
   fact.n = 0;
   put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
-  block.n = 0;
+  begin_block(&block);
   put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
   CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
 
@@ -743,7 +752,7 @@ static void test_load_rejects_malformed_facts(void) {
   put_varint(&pred, 9999U);
   fact.n = 0;
   put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
-  block.n = 0;
+  begin_block(&block);
   put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
   CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
 }
@@ -800,7 +809,7 @@ static void put_rule_block(buf *w, const buf *scopes) {
   for (i = 0; i < scopes->n; i++) {
     put(&rule, scopes->b[i]);
   }
-  w->n = 0;
+  begin_block(w);
   put_bytes(w, BS_F_BLOCK_RULES, rule.b, rule.n);
 }
 
@@ -964,12 +973,68 @@ static void test_scope_resolution(void) {
   CHECK(trust_of(&block, 1U, &tok, &tab, &trust) == BS_ERR_MALFORMED);
 }
 
+/* A block must declare a datalog format this build implements, and must
+ * declare one at all. Loading it under the rules of a different version is
+ * how a field comes to mean something its author did not write. */
+static void test_block_version_is_enforced(void) {
+  static const uint64_t BAD[] = {0U, 1U, 2U, 7U, 100U};
+  buf terms;
+  buf block;
+  bs_world w;
+  bs_symtab syms;
+  size_t k;
+
+  terms.n = 0;
+  put_term_string(&terms, BS_F_PREDICATE_TERMS, 1024U);
+
+  for (k = 0; k < sizeof BAD / sizeof BAD[0]; k++) {
+    put_fact_block(&block, 4U, &terms);
+    /* Overwrite the version begin_block wrote by appending another: the
+     * loader must object to the out-of-range one wherever it appears. */
+    put_tag(&block, BS_F_BLOCK_VERSION, BS_PB_VARINT);
+    put_varint(&block, BAD[k]);
+    CHECK(load_one(&block, &w, &syms) == BS_ERR_UNSUPPORTED);
+  }
+
+  /* And a block with no version at all. */
+  {
+    buf pred;
+    buf fact;
+    pred.n = 0;
+    put_tag(&pred, BS_F_PREDICATE_NAME, BS_PB_VARINT);
+    put_varint(&pred, 4U);
+    fact.n = 0;
+    put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
+    block.n = 0;
+    put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
+    CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
+  }
+
+  /* Every version in range is accepted. */
+  for (k = BS_DATALOG_VERSION_MIN; k <= BS_DATALOG_VERSION_MAX; k++) {
+    buf pred;
+    buf fact;
+    pred.n = 0;
+    put_tag(&pred, BS_F_PREDICATE_NAME, BS_PB_VARINT);
+    put_varint(&pred, 4U);
+    put_term_string(&pred, BS_F_PREDICATE_TERMS, 1024U);
+    fact.n = 0;
+    put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
+    block.n = 0;
+    put_tag(&block, BS_F_BLOCK_VERSION, BS_PB_VARINT);
+    put_varint(&block, k);
+    put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
+    CHECK(load_one(&block, &w, &syms) == BS_OK);
+  }
+}
+
 int main(void) {
   tables_for_tests();
   test_symbol_indices_span_the_whole_token();
   test_tables_reject_bad_arguments();
   test_predicate_printing();
   test_fact_printing();
+  test_block_version_is_enforced();
   test_truncation_is_reported();
   test_scope_printing();
   test_world_reserves_everything_up_front();

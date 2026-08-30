@@ -340,6 +340,43 @@ static bs_status bs_predicate_load(bs_world *w, bs_symtab *syms,
   return bs_terms_expand(w, syms, from, at);
 }
 
+/* The datalog format a block declares, checked against what this build
+ * implements.
+ *
+ * "An implementation must refuse a token containing blocks with a newer
+ * format than the range they know" -- and with an older one. Checked here, on
+ * the interpretation path, rather than in the container: a block whose
+ * signature does not verify is never interpreted, and the container must be
+ * able to decode a token far enough to report that its signature is wrong.
+ *
+ * Refusing matters because the alternative is silent: a block declaring a
+ * format this build does not implement would otherwise be read with the rules
+ * of a different one, and a field that means one thing here and another there
+ * is how a check comes to mean something its author did not write. */
+static bs_status bs_block_version_check(bs_span block) {
+  bs_cursor c = bs_cursor_make(block);
+  bs_pb_field f;
+  int seen = 0;
+
+  while (!bs_cursor_done(&c)) {
+    if (!bs_pb_next(&c, &f)) {
+      return BS_ERR_MALFORMED;
+    }
+    if (f.number != BS_F_BLOCK_VERSION || f.wire != BS_PB_VARINT) {
+      continue;
+    }
+    if (f.varint < (uint64_t)BS_DATALOG_VERSION_MIN ||
+        f.varint > (uint64_t)BS_DATALOG_VERSION_MAX) {
+      return BS_ERR_UNSUPPORTED;
+    }
+    seen = 1;
+  }
+  if (!seen) {
+    return BS_ERR_MALFORMED; /* each block carries its own version */
+  }
+  return BS_OK;
+}
+
 /* Load every fact a block states, tagged with that block as its origin.
  *
  * `from` is the table the block's own indices are numbered against: its own
@@ -357,6 +394,13 @@ BS_API bs_status bs_world_load_facts(bs_world *w, bs_symtab *syms,
   }
   if (block_index >= (size_t)BS_MAX_BLOCKS) {
     return BS_ERR_LIMIT;
+  }
+
+  {
+    bs_status vst = bs_block_version_check(block);
+    if (vst != BS_OK) {
+      return vst;
+    }
   }
 
   c = bs_cursor_make(block);
@@ -929,6 +973,13 @@ BS_API bs_status bs_world_load_logic(bs_world *w, bs_symtab *syms,
   }
   if (block_index >= (size_t)BS_MAX_BLOCKS) {
     return BS_ERR_LIMIT;
+  }
+
+  {
+    bs_status vst = bs_block_version_check(block);
+    if (vst != BS_OK) {
+      return vst;
+    }
   }
 
   /* What this block trusts, before any rule states its own preference. */

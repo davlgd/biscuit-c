@@ -126,9 +126,11 @@ version of this budget charged only one of the four places that needed it:
 | Each opcode the expression machine dispatches | a closure body re-runs its opcodes per element, so nesting `.all()` d deep over width-w containers is w^d |
 | Each step of a term comparison | comparing two containers is quadratic in their sizes |
 | Each fact a derived fact is compared against | the duplicate scan is O(facts) per accepted answer |
+| Each position of a regex match, in program-size units | the simulation is linear in the subject, but its constant is the pattern |
 
-Charging only the join left the closure path free, and that was not a
-theoretical gap: a source of under six hundred bytes — six nested `.all()`
+That table has been wrong twice. It first listed only the join, and then only
+four of the five. Charging only the join left the closure path free, and that
+was not a theoretical gap: a source of under six hundred bytes — six nested `.all()`
 calls over thirty-element arrays — ran for seven and a half seconds with the
 step counter untouched, every configured limit respected. It now returns
 `BS_ERR_LIMIT` in fifty milliseconds. The lesson is the ordinary one about

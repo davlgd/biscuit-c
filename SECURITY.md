@@ -95,6 +95,52 @@ knew the field existed and refused to render it, which made the gap visible to
 anyone who compared the two; nothing compared them. Now honoured on all three
 paths: loader, printer and text parser.
 
+**A string literal that named a different string.** The lexer stepped over a
+backslash only to keep an escaped quote from ending the literal, and handed the
+parser the raw source span — so `"a\"b"` interned the four bytes `a\"b`
+rather than the three bytes `a"b` it denotes. The specification's grammar makes
+`\"` the mandatory and only way to write a quote inside a string, so this was
+not an exotic input but the sole conforming one. Two consequences, and the
+second is the serious one: an application could not name any string containing
+a quote, and — because a token's symbol table is chosen by whoever mints or
+attenuates it — a block could hold the four literal bytes `a\"b` and thereby
+satisfy an `allow` policy naming `a"b`. Reproduced end to end. The printer had
+the mirror defect, emitting a quote raw, so a block containing one could be
+rendered into source that would not parse back.
+
+**A lazy quantifier that matched everything.** In the regex engine a `?`
+following `*`, `+` or `?` is the lazy marker, which changes which match an
+engine prefers and not whether one exists. It was read as a second quantifier
+applied to the whole, so `X+?` compiled to `(X+)?` — which matches the empty
+string, and since the search is unanchored, therefore every subject. A check
+written `matches("a+?")` to demand at least one `a` passed on any input.
+
+**A fifth loop the budget did not charge.** After the correction above, one
+`.matches()` still cost exactly one step regardless of pattern size and subject
+length. The regex engine is a Thompson simulation precisely so that no pattern
+can be made to backtrack — but linear is not free, and its constant is the
+program size, which the token chooses. Now charged per position in
+program-size units.
+
+**A closure read as a container.** A `BS_T_CLOSURE` term reaching term equality
+had no case of its own and fell into the container path, where its `as.list.at`
+— an index into the *opcode* pool — was used to index the *term* pool. The text
+parser never builds such a comparison; the wire format can carry one.
+
+**Sets that were not sets.** "A set is a deduplicated list of terms of the same
+type. It cannot contain variables or other sets." The wire format cannot
+express any of that, and nothing checked it, so a block could encode `{1, 1}`
+or `{1, "a"}` or a set of sets — and any restriction written over a set was
+then defeated by spelling the set differently.
+
+**A version field nobody read.** Each block declares the datalog format it was
+generated at, and the specification requires refusing a token containing a
+block outside the range an implementation knows — newer *or* older. The
+constant for the field was defined and never referenced. It is now enforced on
+the interpretation path rather than in the container, because a token carrying
+a garbage block must still decode far enough to report that its signature is
+wrong; one of the specification's own samples pins that.
+
 **A work budget that covered one loop of four.** The fix immediately above
 charged a step for each candidate the Datalog join examined, and nothing else.
 A closure body re-runs its opcodes once per element, so six `.all()` calls

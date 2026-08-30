@@ -137,12 +137,26 @@ static void test_writer_strings_and_hex(void) {
   bs_put_string(&W, bs_span_make("a\tb", 3U));
   CHECK(rendered("\"a\tb\""));
 
-  /* And the hazard that comes with it, recorded rather than hidden: a string
-   * containing a quote renders as source that cannot be parsed back. That is
-   * a property of the specification's text format, not of this printer. */
+  /* A quote is the one character the grammar says must be escaped, and this
+   * assertion once claimed the opposite -- that emitting it raw was a
+   * property of the format rather than a defect. It is a defect: the literal
+   * ends early and the rest of the string becomes syntax, so a block
+   * containing a quote could be printed and never read back. */
   reset();
   bs_put_string(&W, bs_span_make("a\"b", 3U));
-  CHECK(rendered("\"a\"b\""));
+  CHECK(rendered("\"a\\\"b\""));
+
+  reset();
+  bs_put_string(&W, bs_span_make("\"", 1U));
+  CHECK(rendered("\"\\\"\""));
+
+  reset();
+  bs_put_string(&W, bs_span_make("\"\"", 2U));
+  CHECK(rendered("\"\\\"\\\"\""));
+
+  reset();
+  bs_put_string(&W, bs_span_make("ab\"", 3U));
+  CHECK(rendered("\"ab\\\"\""));
 
   /* UTF-8 passes through byte for byte: the samples print multi-byte
    * characters verbatim and re-encoding them would break the round trip. */

@@ -63,6 +63,7 @@ typedef struct bs_token_t {
   bs_span text;    /* identifiers, variables, strings: the bytes themselves */
   int64_t integer; /* BS_TK_INTEGER */
   uint64_t date;   /* BS_TK_DATE, seconds since the epoch */
+  int escaped;     /* BS_TK_STRING: `text` still holds an escape to decode */
   size_t at;       /* offset in the source, for reporting */
 } bs_token_t;
 
@@ -267,11 +268,18 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
                : BS_ERR_MALFORMED;
   }
 
-  /* A string. Escapes match what the printer does *not* emit, so they exist
-   * for hand-written source rather than for round-tripping. */
+  /* A string.
+   *
+   * The specification's grammar allows "any printable UTF-8 character except
+   * `\"` which must be escaped as `\\\"`" -- so an escaped quote is not an
+   * exotic input, it is the only way to write a quote at all. The span
+   * recorded here is the raw source; `escaped` tells the parser it has to
+   * decode before interning, because a symbol table holding the two bytes
+   * `\\"` is a different string from one holding `"`. */
   if (c == (uint8_t)'"') {
     l->pos++;
     start = l->pos;
+    t->escaped = 0;
     while (bs_span_at(l->src, l->pos, &c)) {
       if (c == (uint8_t)'"') {
         t->kind = (uint8_t)BS_TK_STRING;
@@ -285,6 +293,9 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
         l->pos++;
         if (!bs_span_at(l->src, l->pos, &c)) {
           return BS_ERR_MALFORMED;
+        }
+        if (c == (uint8_t)'"') {
+          t->escaped = 1;
         }
       }
       l->pos++;

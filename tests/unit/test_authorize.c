@@ -433,6 +433,62 @@ static void test_nested_closures_are_bounded(void) {
   CHECK(W.steps > 0U);
 }
 
+/* "A set is a deduplicated list of terms of the same type. It cannot contain
+ * variables or other sets." The wire format cannot express that, so a block
+ * can encode a set that is none of those things -- and a restriction written
+ * over a set is then defeated by spelling the set differently. */
+static void test_sets_must_be_sets(void) {
+  CHECK(decide(NULL, "allow if {1, 1}.length() === 2;") == BS_ERR_MALFORMED);
+  CHECK(decide(NULL, "allow if {1, \"a\"}.length() === 2;") ==
+        BS_ERR_MALFORMED);
+  CHECK(decide(NULL, "allow if {1, 2, 1}.length() === 3;") == BS_ERR_MALFORMED);
+
+  /* Well-formed sets still work, including the empty one. */
+  REQUIRE(decide(NULL, "allow if {1, 2, 3}.length() === 3;") == BS_OK);
+  CHECK(V.kind == (uint8_t)BS_VERDICT_ALLOW);
+  REQUIRE(decide(NULL, "allow if {,}.length() === 0;") == BS_OK);
+  CHECK(V.kind == (uint8_t)BS_VERDICT_ALLOW);
+  REQUIRE(decide(NULL, "allow if {\"a\", \"b\"}.contains(\"a\");") == BS_OK);
+  CHECK(V.kind == (uint8_t)BS_VERDICT_ALLOW);
+}
+
+/* The regex engine is the fifth loop whose size a token chooses, and its
+ * whole design rationale is that it cannot be made to blow up. Linear is not
+ * free: the constant is the program size. */
+static void test_regex_is_charged(void) {
+  char src[1024];
+  size_t n = 0;
+  size_t i;
+  bs_limits lim = bs_limits_default();
+
+  n += (size_t)snprintf(src + n, sizeof src - n, "allow if \"");
+  for (i = 0; i < 300U; i++) {
+    n += (size_t)snprintf(src + n, sizeof src - n, "a");
+  }
+  n += (size_t)snprintf(src + n, sizeof src - n, "\".matches(\"");
+  for (i = 0; i < 60U; i++) {
+    n += (size_t)snprintf(src + n, sizeof src - n, "a?");
+  }
+  n += (size_t)snprintf(src + n, sizeof src - n, "b\");\n");
+
+  lim.max_steps = 500U;
+  REQUIRE(bs_arena_init(&A, arena_buf, sizeof arena_buf) == BS_OK);
+  TAB.symbols.entries = NULL;
+  TAB.symbols.count = 0U;
+  TAB.public_keys = NULL;
+  TAB.public_key_count = 0U;
+  REQUIRE(bs_symtab_init(&SYMS, &A, &TAB.symbols, 64U) == BS_OK);
+  REQUIRE(bs_world_init(&W, &A, &TAB, 1U, &lim) == BS_OK);
+  REQUIRE(bs_world_parse(&W, &SYMS, &A, bs_span_make(src, n),
+                         (size_t)BS_MAX_BLOCKS, NULL, NULL) == BS_OK);
+  CHECK(bs_authorize(&W, &SYMS, &A, 0U, &V) == BS_ERR_LIMIT);
+
+  /* An ordinary pattern is nowhere near the budget. */
+  REQUIRE(decide(NULL, "allow if \"file.txt\".matches(\"^file[.]txt$\");") ==
+          BS_OK);
+  CHECK(V.kind == (uint8_t)BS_VERDICT_ALLOW);
+}
+
 int main(void) {
   test_a_matching_allow_authorizes();
   test_the_first_matching_policy_decides();
@@ -451,5 +507,7 @@ int main(void) {
   test_an_unregistered_call_is_refused();
   test_the_join_is_bounded_by_work();
   test_nested_closures_are_bounded();
+  test_sets_must_be_sets();
+  test_regex_is_charged();
   return bs_test_finish();
 }
