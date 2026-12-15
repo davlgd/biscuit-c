@@ -4,7 +4,7 @@ biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates 
 
 The default Ed25519 build ships as one header and uses the buffer you provide for working storage. An [optional OpenSSL provider](./providers/README.md) adds ECDSA P-384 and opt-in P-256. It uses additional heap memory.
 
-**Experimental.** Use this build for evaluation. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**0.6.0 establishes the [application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
 The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
@@ -66,8 +66,8 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        11677 lines
-header       370047 bytes
+header        11683 lines
+header       370213 bytes
 ```
 <!-- metrics:end -->
 

@@ -40,6 +40,9 @@
 #ifndef BS_MAX_DEPTH
 #define BS_MAX_DEPTH 16
 #endif
+#if BS_MAX_DEPTH < 1
+#error "BS_MAX_DEPTH must be positive"
+#endif
 
 /* The Datalog loader checks the Block version when loading facts and logic.
  * Wire values 3 through 6 represent Datalog 3.0 through 3.3. */
@@ -59,6 +62,9 @@
  * stated its facts itself. */
 #ifndef BS_MAX_BLOCKS
 #define BS_MAX_BLOCKS 63
+#endif
+#if BS_MAX_BLOCKS < 1 || BS_MAX_BLOCKS > 63
+#error "BS_MAX_BLOCKS must be between 1 and 63"
 #endif
 
 /* Check annotated results explicitly. GCC also diagnoses casts to void. */
