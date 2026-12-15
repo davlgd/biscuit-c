@@ -20,7 +20,7 @@ int main(void) {
       "\"write\");"};
   static const char *const operations[] = {"read", "write"};
   static uint8_t input[4096];
-#if defined(BS_TEST_TINY)
+#ifdef BS_TEST_TINY
   const size_t capacity = 32768U;
 #elif defined(BS_TEST_SMALL)
   const size_t capacity = 65536U;
@@ -58,7 +58,7 @@ int main(void) {
   if (storage == NULL) {
     return EXIT_FAILURE;
   }
-#if defined(BS_TEST_TINY)
+#ifdef BS_TEST_TINY
   request.limits = bs_limits_tiny();
 #elif defined(BS_TEST_SMALL)
   request.limits = bs_limits_small();
