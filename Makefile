@@ -98,7 +98,7 @@ FUZZ_SRCS   := $(wildcard fuzz/*.c)
 FUZZ_BINS   := $(patsubst fuzz/%.c,$(BUILD)/%,$(FUZZ_SRCS))
 # Everything written by hand, for the formatters and linters. The generated
 # header is covered through the fragments it is built from.
-ALL_C       := $(UNIT_SRCS) $(SHIM_SRC) examples/authorize.c tests/build/no_bundled_crypto.c \
+ALL_C       := $(UNIT_SRCS) $(SHIM_SRC) examples/authorize.c tests/build/consumer.c tests/build/no_bundled_crypto.c \
                $(FUZZ_SRCS)
 
 .PHONY: all
@@ -126,7 +126,21 @@ check-amalgamation:
 # Tests
 # ---------------------------------------------------------------------------
 .PHONY: test
-test: unit conformance portable unbundled
+test: unit conformance portable unbundled consumer
+
+# Compile the implementation and the consuming application independently.
+.PHONY: consumer
+consumer: $(HEADER) | $(BUILD)
+	@printf '%s\n' '#define BISCUITS_IMPLEMENTATION' '#include "biscuits.h"' > $(BUILD)/implementation.c
+	@$(CC) $(CFLAGS_RELEASE) -c $(BUILD)/implementation.c -o $(BUILD)/implementation.o
+	@$(CC) $(CFLAGS_DEBUG) tests/build/consumer.c $(BUILD)/implementation.o -o $(BUILD)/consumer
+	@$(BUILD)/consumer
+	@set -e; for flag in BS_MAX_BLOCKS=0 BS_MAX_BLOCKS=64 BS_MAX_DEPTH=0 BISCUITS_WITH_P256; do \
+	    if $(CC) $(CSTD) $(INCLUDE) -D$$flag -fsyntax-only tests/build/consumer.c >$(BUILD)/config.log 2>&1; then \
+	        echo "Unexpected configuration accepted: $$flag"; exit 1; \
+	    fi; \
+	    grep -q "$${flag%=*}" $(BUILD)/config.log; \
+	done
 
 .PHONY: unit
 unit: $(UNIT_BINS)
@@ -365,7 +379,7 @@ cppcheck: $(HEADER)
 # --language=c is required: cppcheck does not recognise the .inc extension and
 # would otherwise analyse zero files from src/ while still exiting 0.
 #
-# tests/build is excluded: it links the library against a stub verifier that
+# tests/build contains separate link checks, including a stub verifier that
 # always fails, so every status check downstream of it is constant and
 # cppcheck reports the whole call chain as dead. The file exists to prove the
 # seam compiles, not to be analysed.

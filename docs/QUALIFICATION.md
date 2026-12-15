@@ -1,6 +1,12 @@
 # Experimental qualification report
 
-This report covers the 0.5.0 header. The SHA-256 of the measured source is `43a4b39583065f04707664b33da7d1c2a73446660d3b31c4bb86a5c9acf726dc`. Reproduce the checks using [CONTRIBUTING](../CONTRIBUTING.md) and compare the checksum with the integrated [CI run](https://github.com/davlgd/biscuits.h/actions/workflows/ci.yml). Each workflow summary identifies the checked revision. Pull request runs can use temporary merge commits.
+## 0.6.0 application baseline
+
+The candidate header has SHA-256 `66962ef0558c8c6560f3fdc8d248f35178c51f8cd55e13eb35c2735f8ec0616c`. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) tracks the reviewed revision. The application API retains the 0.5.0 request and decision types. The separate consumer test also checks the configured block and depth bounds. See the [migration guide](./MIGRATION.md).
+
+## 0.5.0 reference
+
+The SHA-256 of the measured source is `43a4b39583065f04707664b33da7d1c2a73446660d3b31c4bb86a5c9acf726dc`. Reproduce the checks using [CONTRIBUTING](../CONTRIBUTING.md) and compare the checksum with the integrated [CI run](https://github.com/davlgd/biscuits.h/actions/workflows/ci.yml). Each workflow summary identifies the checked revision. Pull request runs can use temporary merge commits.
 
 ## Live comparison with biscuit-auth 7.0.0
 
@@ -28,4 +34,4 @@ The [provider checks](../providers/README.md) add eight ephemeral cases with P-3
 
 Use the [one-call API](../src/20_api.inc) with an explicit root, algorithms and limits. Keep the token, request, execution buffer and callback data separate. Grant access only for `BS_OK` with `BS_DECISION_ALLOW`. A caller using the low-level API must implement its own policy and revocation path.
 
-The tests cover sample semantics. Differences remain in [deserialization limits](./SAFETY.md#decode-limits), byte-oriented regular expressions, diagnostics and resource accounting. There is no physical-device qualification, general proof of memory safety or post-quantum profile. An independent candidate review and resolution of findings remain part of the [stable release milestone](https://github.com/davlgd/biscuits.h/milestone/6).
+The tests cover sample semantics. Differences remain in [deserialization limits](./SAFETY.md#decode-limits), byte-oriented regular expressions, diagnostics and resource accounting. There is no physical-device qualification, general proof of memory safety or post-quantum profile. The [0.6.0 milestone](https://github.com/davlgd/biscuits.h/milestone/6) adds a separate consumer build and configuration checks. See the [migration guide](./MIGRATION.md) for the application API baseline and remaining decisions before 1.0.

@@ -6,7 +6,7 @@ Contact the [maintainer](https://github.com/davlgd) privately. Keep sensitive de
 
 ## Supported use
 
-This project is experimental. No version has been qualified for production use. Evaluate the [memory contract](./docs/SAFETY.md) and [conformance coverage](./tests/conformance/README.md) before integrating it.
+This project is experimental. The 0.6.0 application API baseline has no external audit. No version has been qualified for production use. Evaluate the [memory contract](./docs/SAFETY.md) and [conformance coverage](./tests/conformance/README.md) before integrating it.
 
 The application owns the trust policy. Select the root key from trusted configuration. A token's root key identifier is a lookup hint. Enforce revocation, time and request-specific restrictions in the application. Treat tokens as bearer credentials.
 
