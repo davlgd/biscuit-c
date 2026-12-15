@@ -245,21 +245,16 @@ static bs_status bs_re_tokenise(bs_regex *re, bs_span p, bs_re_tok *out,
        * empty string: a pattern demanding at least one repetition would then
        * match every subject, because the search is unanchored. Any other
        * doubled quantifier is refused rather than guessed at. */
-      if (!prev_atom) {
+      if (!prev_atom || prev_quantifier) {
         return BS_ERR_MALFORMED;
-      }
-      if (prev_quantifier) {
-        if (c != (uint8_t)'?') {
-          return BS_ERR_MALFORMED;
-        }
-        i++;
-        prev_quantifier = 0; /* `X+??` is not a spelling of anything */
-        continue;
       }
       t.kind = (c == (uint8_t)'*')   ? (uint8_t)BS_RE_T_STAR
                : (c == (uint8_t)'+') ? (uint8_t)BS_RE_T_PLUS
                                      : (uint8_t)BS_RE_T_OPT;
       i++;
+      if (i < p.n && p.p[i] == (uint8_t)'?') {
+        i++; /* A single lazy suffix belongs to this quantifier. */
+      }
       prev_atom = 1;
       prev_quantifier = 1;
       goto emit;

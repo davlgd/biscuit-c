@@ -29,8 +29,7 @@ bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]) {
 }
 
 int main(void) {
-  /* Exercise the seam: a token must still decode and print, and verification
-   * must route through the supplied verifier rather than a bundled one. */
+  /* This link test only exercises the parser. */
   static uint8_t scratch[4096];
   bs_arena a;
   bs_token t;

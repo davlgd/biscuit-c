@@ -26,7 +26,7 @@ static bs_arena A;
 
 static void reset(void) {
   memset(render_buf, 0, sizeof render_buf);
-  (void)bs_writer_init(&W, render_buf, sizeof render_buf);
+  REQUIRE(bs_writer_init(&W, render_buf, sizeof render_buf) == BS_OK);
 }
 
 static int rendered(const char *expect) {

@@ -59,7 +59,7 @@ int main(void) {
       "\"write\");"};
   static const char *const operations[] = {"read", "write"};
   static uint8_t input[4096];
-  const size_t capacity = 1024U * 1024U;
+  const size_t capacity = (size_t)1024U * 1024U;
   bs_arena arena;
   void *storage;
   size_t n;

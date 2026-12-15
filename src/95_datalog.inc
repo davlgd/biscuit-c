@@ -333,7 +333,7 @@ static bs_status bs_block_references(bs_span block, size_t symbols,
   struct {
     bs_cursor cursor;
     uint8_t kind;
-  } stack[8U + 5U * BS_MAX_DEPTH];
+  } stack[8U + (5U * BS_MAX_DEPTH)];
   size_t depth = 1U;
 
   stack[0].cursor = bs_cursor_make(block);

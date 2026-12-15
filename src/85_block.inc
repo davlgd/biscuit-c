@@ -19,9 +19,7 @@
 
 #define BS_F_BLOCK_SYMBOLS 1U
 #define BS_F_BLOCK_CONTEXT 2U
-/* BS_F_BLOCK_VERSION and the range this build implements are in
- * 10_config.inc: the container refuses an unsupported block before anything
- * here runs, and that check precedes this file. */
+/* The loader checks BS_F_BLOCK_VERSION against the range in 10_config.inc. */
 #define BS_F_BLOCK_FACTS 4U
 #define BS_F_BLOCK_RULES 5U
 #define BS_F_BLOCK_CHECKS 6U

@@ -4,7 +4,9 @@ biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates 
 
 You ship one header. The library uses the buffer you provide for working storage and needs no external cryptographic library.
 
-**Experimental.** Use this build for evaluation. It supports Ed25519 verification and Datalog 3.0 through 3.3. It cannot issue or attenuate tokens, verify ECDSA signatures or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**Experimental.** Use this build for evaluation. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens, verify ECDSA signatures or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+
+The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
 ## Requirements
 
@@ -60,8 +62,8 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        11339 lines
-header       360620 bytes
+header        11289 lines
+header       357803 bytes
 ```
 <!-- metrics:end -->
 

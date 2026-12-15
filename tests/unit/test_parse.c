@@ -68,13 +68,15 @@ static bs_status parse(const char *src) {
 
 /* Parse one expression, as a check's only condition, and evaluate it. */
 static int truth(const char *expr) {
-  char buf[512];
+  char buf[512] = "check if ";
   int value = 0;
   const bs_rule *q;
 
-  buf[0] = '\0';
-  strncat(buf, "check if ", sizeof buf - 1U);
-  strncat(buf, expr, sizeof buf - strlen(buf) - 1U);
+  const size_t prefix = sizeof "check if " - 1U;
+  if (strlen(expr) >= sizeof buf - prefix) {
+    return -2;
+  }
+  memcpy(buf + prefix, expr, strlen(expr) + 1U);
   if (parse(buf) != BS_OK) {
     return -2;
   }

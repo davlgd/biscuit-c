@@ -1233,9 +1233,8 @@ static bs_status bs_p_queries(bs_parser *p, uint32_t *at, uint32_t *count) {
 /* The source a statement occupies, without the whitespace that followed it.
  * The check printer works from an encoding; the authorizer has none, so a
  * failing check is reported in the words its author wrote. */
-static bs_span bs_p_since(const bs_parser *p, size_t start) {
+static int bs_p_since(const bs_parser *p, size_t start, bs_span *out) {
   size_t end = p->tok.at;
-  bs_span out = bs_span_make(NULL, 0);
 
   while (end > start) {
     uint8_t c = 0;
@@ -1244,8 +1243,7 @@ static bs_span bs_p_since(const bs_parser *p, size_t start) {
     }
     end--;
   }
-  (void)bs_span_slice(p->lex.src, start, end - start, &out);
-  return out;
+  return end >= start && bs_span_slice(p->lex.src, start, end - start, out);
 }
 
 static bs_status bs_p_statement(bs_parser *p) {
@@ -1285,7 +1283,9 @@ static bs_status bs_p_statement(bs_parser *p) {
       }
       c.kind = kind;
       c.block = (uint32_t)p->block;
-      c.src = bs_p_since(p, start);
+      if (!bs_p_since(p, start, &c.src)) {
+        return BS_ERR_MALFORMED;
+      }
       c.from_text = 1;
       if (p->w->check_count >= p->w->check_cap) {
         return BS_ERR_NOMEM;

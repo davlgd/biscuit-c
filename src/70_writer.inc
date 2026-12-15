@@ -121,29 +121,7 @@ static void bs_put_hex(bs_writer *w, bs_span s) {
   }
 }
 
-/* A Datalog string literal.
- *
- * The content is emitted verbatim between quotes, with no escaping at all.
- * That is not an oversight and not a shortcut: it is what the reference
- * implementation does, and the specification's own samples encode the result.
- * test021_parsing carries a literal tab byte inside a string and expects that
- * byte back, so a printer that escaped it would fail the round trip that the
- * conformance suite exists to check.
- *
- * The consequence is worth stating plainly: a string containing a double
- * quote renders as source that cannot be parsed back. That hazard lives in
- * the specification's text format rather than here, and matching it is the
- * only way to agree with every other implementation. Anything else would be
- * a private dialect.
- *
- * UTF-8 passes through byte for byte for the same reason. */
-/* A string literal, with the one escape the grammar defines.
- *
- * "any printable UTF-8 character except `\"` which must be escaped as
- * `\\\"`". Writing the quote raw produces source that does not parse back --
- * the literal ends early and the rest becomes syntax -- so a block containing
- * a quote could not be rendered and read again. No sample in the
- * specification's suite contains one, which is why this went unnoticed. */
+/* Escape double quotes. Preserve other bytes, including literal tabs. */
 static void bs_put_string(bs_writer *w, bs_span s) {
   size_t i;
   size_t run = 0;

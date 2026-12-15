@@ -235,6 +235,16 @@ static bs_status bs_lex_date(const bs_lexer *l, size_t start, uint64_t *out,
   return BS_OK;
 }
 
+/* A missing lookahead byte never matches an operator suffix. */
+static uint8_t bs_lex_peek(const bs_lexer *l, size_t ahead) {
+  uint8_t byte;
+  if (l->pos >= l->src.n || ahead >= l->src.n - l->pos ||
+      !bs_span_at(l->src, l->pos + ahead, &byte)) {
+    return 0;
+  }
+  return byte;
+}
+
 static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
   uint8_t c = 0;
   uint8_t d = 0;
@@ -436,7 +446,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
   /* Punctuation. The longest match wins, so `===` is never read as `==`
    * followed by `=`. */
   t->kind = (uint8_t)BS_TK_PUNCT;
-  (void)bs_span_at(l->src, l->pos + 1U, &d);
+  d = bs_lex_peek(l, 1U);
   switch (c) {
   case (uint8_t)'(':
     t->punct = (uint8_t)BS_P_LPAREN;
@@ -527,8 +537,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     l->pos++;
     return BS_OK;
   case (uint8_t)'=': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'=' && e == (uint8_t)'=') {
       t->punct = (uint8_t)BS_P_EQ3;
       l->pos += 3U;
@@ -542,8 +551,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     return BS_ERR_MALFORMED; /* a lone `=` means nothing */
   }
   case (uint8_t)'!': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'=' && e == (uint8_t)'=') {
       t->punct = (uint8_t)BS_P_NEQ3;
       l->pos += 3U;
@@ -559,8 +567,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     return BS_OK;
   }
   case (uint8_t)'&': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'&') {
       /* `&&!` is the eager form: it evaluates both sides. */
       t->punct = (e == (uint8_t)'!') ? (uint8_t)BS_P_AND2E : (uint8_t)BS_P_AND2;
@@ -572,8 +579,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     return BS_OK;
   }
   case (uint8_t)'|': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'|') {
       t->punct = (e == (uint8_t)'!') ? (uint8_t)BS_P_OR2E : (uint8_t)BS_P_OR2;
       l->pos += (e == (uint8_t)'!') ? 3U : 2U;

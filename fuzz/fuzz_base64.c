@@ -21,6 +21,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
    * that, whatever the input looked like. */
   assert(decoded.n <= ((size / 4U) + 1U) * 3U);
 
+  /* The decoded span borrows the arena. Keep the same allocation cursor
+   * while parsing it and finish using it before the next reset. */
+  {
+    bs_token t;
+    if (bs_token_parse(a, decoded, &t) == BS_OK) {
+      assert(t.block_count > 0U);
+    }
+  }
+
   /* Decoding is a function: the same text gives the same bytes. */
   {
     bs_arena *b = fuzz_arena();
@@ -30,10 +39,5 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
   }
 
-  /* Whatever came out, feeding it to the token parser must not misbehave. */
-  {
-    bs_token t;
-    (void)bs_token_parse(fuzz_arena(), decoded, &t);
-  }
   return 0;
 }

@@ -551,15 +551,8 @@ typedef struct bs_extern {
   void *ctx;
 } bs_extern;
 
-/* The pools.
- *
- * Sized once from the caller's arena and never grown: the counting pass that
- * fills each capacity runs before anything is allocated, which is what lets
- * the arena stay a bump allocator with no growth strategy anywhere.
- *
- * Every `*_count` is how much is used; every `*_cap` is how much was
- * reserved. Running out is BS_ERR_NOMEM, and it is the caller's arena that
- * ran out, not the library's. */
+/* bs_limits sets each pool capacity at initialization. A pool can report
+ * BS_ERR_NOMEM even when the arena has room left. */
 typedef struct bs_world {
   bs_term *terms;
   size_t term_count;
@@ -598,7 +591,7 @@ typedef struct bs_world {
   size_t policy_cap;
 
   const bs_tables *tables; /* symbols and public keys, borrowed */
-  size_t steps;            /* join candidates left before BS_ERR_LIMIT */
+  size_t steps;            /* remaining evaluation work units */
   /* External calls the host registered, borrowed. Empty by default: an
    * `extern::` in a token then fails the expression rather than resolving to
    * something this library made up. */
@@ -664,21 +657,8 @@ typedef struct bs_limits {
   size_t max_policies;
   size_t
       max_iterations; /* fixpoint rounds, per the specification's run limits */
-  /* Candidate facts the join may examine across a whole evaluation.
-   *
-   * `max_iterations` bounds how many times the fixpoint goes round; it says
-   * nothing about the work inside one round. Matching a body of N predicates
-   * against F facts is F^N candidates, and both N and F are chosen by whoever
-   * wrote the token -- so a single appended rule can buy an evaluation that
-   * terminates in theory and never in practice. The specification's own
-   * answer is `maxTime`, which needs a clock this library does not link, so
-   * the bound is on work instead: it is deterministic, which a time bound is
-   * not, and it is the same on every machine.
-   *
-   * The default is ten million, which is a fraction of a second and well
-   * above anything the specification's own samples need. Raise it if your
-   * authorizer legitimately joins large fact sets; lowering it is the knob
-   * for a caller that would rather refuse an expensive token than serve it. */
+  /* Work budget for joins, expressions, comparisons and regex matching.
+   * Zero selects the default. This does not bound wall time or host code. */
   size_t max_steps;
 } bs_limits;
 

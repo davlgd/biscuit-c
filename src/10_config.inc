@@ -41,13 +41,8 @@
 #define BS_MAX_DEPTH 16
 #endif
 
-/* The Block message's `version` field, and the datalog format versions this
- * build implements: v3.0 is encoded as 3 and v3.3 as 6.
- *
- * Here rather than beside the other Block field numbers because the container
- * has to refuse an unsupported block before any of the code that knows the
- * schema runs. "An implementation must refuse a token containing blocks with
- * a newer format than the range they know" -- and with an older one. */
+/* The Datalog loader checks the Block version when loading facts and logic.
+ * Wire values 3 through 6 represent Datalog 3.0 through 3.3. */
 #define BS_F_BLOCK_VERSION 3U
 #define BS_DATALOG_VERSION_MIN 3U
 #define BS_DATALOG_VERSION_MAX 6U
@@ -66,11 +61,7 @@
 #define BS_MAX_BLOCKS 63
 #endif
 
-/* Every fallible entry point reports through its return value, so ignoring one
- * silently is a bug rather than a style choice. Power of Ten rule 7 asks for
- * exactly this; without the attribute the rule was a claim with nothing behind
- * it. Deliberately discarding a result stays possible with an explicit (void)
- * cast, which is the point: it has to be written down. */
+/* Check annotated results explicitly. GCC also diagnoses casts to void. */
 #ifndef BS_MUST_USE
 #if defined(__GNUC__) || defined(__clang__)
 #define BS_MUST_USE __attribute__((warn_unused_result))

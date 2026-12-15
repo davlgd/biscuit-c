@@ -29,7 +29,7 @@ static bs_writer W;
 
 static void reset(void) {
   memset(render_buf, 0, sizeof render_buf);
-  (void)bs_writer_init(&W, render_buf, sizeof render_buf);
+  REQUIRE(bs_writer_init(&W, render_buf, sizeof render_buf) == BS_OK);
 }
 
 /* Compare the writer's contents with an expected string. */
@@ -449,7 +449,7 @@ static void test_term_output_can_overflow(void) {
   CHECK(bs_writer_init(&w, tiny, sizeof tiny) == BS_OK);
   /* The rendering does not fit. The writer reports it; nothing is written
    * past the end of the buffer. */
-  (void)bs_term_print(&w, &SYM, span_of(&t));
+  CHECK(bs_term_print(&w, &SYM, span_of(&t)) == BS_ERR_NOMEM);
   CHECK(bs_writer_overflow(&w));
   CHECK(bs_writer_len(&w) <= sizeof tiny);
 }

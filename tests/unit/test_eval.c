@@ -1018,6 +1018,10 @@ static void test_regex(void) {
     CHECK(regex_match("aaa", "a{2,3}", &got) == BS_ERR_UNSUPPORTED);
     CHECK(regex_match("a1", "\\d", &got) == BS_ERR_UNSUPPORTED);
     /* Unbalanced parentheses and classes are malformed. */
+    CHECK(matches("ab", "a??b", 1));
+    CHECK(regex_match("a", "a+??", &got) == BS_ERR_MALFORMED);
+    CHECK(regex_match("a", "a*?+", &got) == BS_ERR_MALFORMED);
+    CHECK(regex_match("a", "a???", &got) == BS_ERR_MALFORMED);
     CHECK(regex_match("a", "(a", &got) == BS_ERR_MALFORMED);
     CHECK(regex_match("a", "a)", &got) == BS_ERR_MALFORMED);
     CHECK(regex_match("a", "[a", &got) == BS_ERR_MALFORMED);

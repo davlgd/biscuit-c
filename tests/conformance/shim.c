@@ -294,9 +294,9 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
     if (v.failed[i].block < t->block_count) {
       use = &per_block[v.failed[i].block];
     }
-    (void)bs_writer_init(&w, check_buf, sizeof check_buf);
-    if (bs_failed_check_print(&w, arena, use, &v.failed[i]) != BS_OK) {
-      continue;
+    if (bs_writer_init(&w, check_buf, sizeof check_buf) != BS_OK ||
+        bs_failed_check_print(&w, arena, use, &v.failed[i]) != BS_OK) {
+      exit(EXIT_FAILURE);
     }
     if (i > 0) {
       (void)putchar(',');
@@ -347,8 +347,8 @@ static void emit_token(const bs_token *t, bs_arena *arena) {
     for (i = 0; i < t->block_count; i++) {
       bs_writer w;
       const bs_tables *use = &per_block[i];
-      (void)bs_writer_init(&w, block_buf, sizeof block_buf);
-      if (bs_block_print(&w, arena, use, t->blocks[i].block) != BS_OK) {
+      if (bs_writer_init(&w, block_buf, sizeof block_buf) != BS_OK ||
+          bs_block_print(&w, arena, use, t->blocks[i].block) != BS_OK) {
         (void)printf("%snull", (i > 0) ? "," : "");
         continue;
       }
