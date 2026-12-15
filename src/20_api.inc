@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 6
+#define BS_VERSION_MINOR 7
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.6.0"
+#define BS_VERSION_STRING "0.7.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -689,6 +689,10 @@ BS_API BS_MUST_USE bs_limits bs_limits_default(void);
 /* Smaller pools for constrained consumers. The caller still sets the byte,
  * block and arena limits. Size these against representative workloads. */
 BS_API BS_MUST_USE bs_limits bs_limits_small(void);
+
+/* Smaller per-request pools. The 32 KiB example also limits parser and regex
+ * scratch space at build time. See docs/SAFETY.md for the tested settings. */
+BS_API BS_MUST_USE bs_limits bs_limits_tiny(void);
 
 /* Reserve fixed-capacity pools. Later steps still need arena space for
  * temporary work and diagnostics. The world borrows tab. */

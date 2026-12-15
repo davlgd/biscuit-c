@@ -61,6 +61,16 @@ jobs:
       - run: pip install ziglang==0.14.1
       - run: make example-wasm ZIG="python3 -m ziglang"
 
+  sodium:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: sudo apt-get update && sudo apt-get install -y libsodium-dev
+      - run: make sodium CC=gcc
+      - run: make sodium CC=clang SODIUM_CFLAGS='$(CFLAGS_ASAN) -O1'
+
   provider:
     runs-on: ubuntu-latest
     steps:

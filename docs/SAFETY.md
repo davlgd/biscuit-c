@@ -54,6 +54,21 @@ Run `make profiles CC=clang` from the project root. Both profiles replay both [E
 
 `make stack` combines compiler frame sizes and a direct call graph at the same optimization level. Both pool configurations use the same compiled functions. Treat this number as an estimate. It excludes host code, interrupt frames and the [optional provider](../providers/README.md). Compiler settings and architecture change it.
 
+### Tiny profile
+
+For constrained applications, `bs_limits_tiny()` selects 224 terms, 152 operations, 48 expressions, 32 predicates, 16 extra symbols, 32 facts, 44 rules, 44 checks and 8 policies per request. Iteration and work budgets keep their default values. A pool can fill up even with unused bytes in the arena.
+
+The tested 32 KiB configuration combines those pools with **two build settings**. Compile the implementation with `-DBS_PARSE_SCRATCH=32 -DBS_RE_MAX_INSTS=64`. The first shrinks temporary parser arrays, including predicate arguments and expression operations. The second limits the compiled regular expression program to 64 instructions. These settings affect all requests in that build, even with other pool profiles. The default build keeps 128 scratch entries and 256 regex instructions. The limits function alone does not guarantee a 32 KiB fit.
+
+```c
+bs_request request = bs_request_default();
+request.limits = bs_limits_tiny();
+```
+
+Run `make tiny CC=clang` or `make sodium CC=clang` for the external provider. On macOS arm64 with Apple Clang 21 at -O2 the bundled example peaked at 22,864 bytes. Both implementations matched 48 of 48 in-scope specification outcomes and 50 of 50 in-scope 7.0 outcomes, with a peak of 31,536 bytes in each suite. This leaves 1,232 bytes in an aligned 32 KiB buffer for these samples. The suites overlap. Measure other inputs independently and allow extra space for alignment, the caller, stack and provider.
+
+Treat any failure as a refusal. In particular, an exhausted arena or typed pool can return `BS_ERR_NOMEM`. A predicate with 33 arguments or a regex requiring more than 64 instructions exceeds the reduced build's limits. The request tests check both errors, a buffer one byte below the measured allocation peak and a subsequent successful reuse.
+
 ### Portability checks
 
 The [example](../examples/authorize.c) reads a 390-byte fixture into a separate 4,096-byte host buffer. The two policy texts occupy 70 and 72 bytes before terminators. Its request and decision occupy 200 and 32 bytes respectively on arm64. Compile with `BS_TEST_REPORT` to print the values and with `BS_TEST_SMALL` to select the reduced pools.

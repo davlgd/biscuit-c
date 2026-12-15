@@ -1,5 +1,11 @@
 # Experimental qualification report
 
+## 0.7.0 memory and provider profiles
+
+The candidate header has SHA-256 `348d543f48920f0cd5ffbc6f9dd076f5fbf0de2ec5091701e217ee3fac7d4d65`. The [milestone](https://github.com/davlgd/biscuits.h/milestone/7) tracks the experiments, the reduced profile and the external Ed25519 adapter. Run `make tiny` for the standalone case and `make sodium` with libsodium development files installed. Both targets check the generated header against the specification and biscuit-auth 7.0.0 samples.
+
+See the [Ed25519 implementation comparison](./ED25519.md), the [tiny profile](./SAFETY.md#tiny-profile) and the [optional libsodium adapter](../providers/README.md#ed25519-with-libsodium). The default cryptographic implementation remains unchanged.
+
 ## 0.6.0 application baseline
 
 The candidate header has SHA-256 `66962ef0558c8c6560f3fdc8d248f35178c51f8cd55e13eb35c2735f8ec0616c`. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) tracks the reviewed revision. The application API retains the 0.5.0 request and decision types. The separate consumer test also checks the configured block and depth bounds. See the [migration guide](./MIGRATION.md).
