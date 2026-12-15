@@ -7,10 +7,12 @@ int main(void) {
   bs_decision decision;
   bs_limits defaults = bs_limits_default();
   bs_limits small = bs_limits_small();
+  bs_limits tiny = bs_limits_tiny();
   if (request.algorithms != BS_ALLOW_ED25519 ||
       request.max_blocks != BS_MAX_BLOCKS ||
       request.limits.max_terms != defaults.max_terms ||
-      small.max_terms >= defaults.max_terms) {
+      small.max_terms >= defaults.max_terms ||
+      tiny.max_terms >= small.max_terms) {
     return EXIT_FAILURE;
   }
   request.limits = small;

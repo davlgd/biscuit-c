@@ -1,6 +1,13 @@
-# Application API baseline for 0.6.0
+# Application API and migration
 
-Use 0.6.0 as a source reference for new integrations. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) records the exact candidate and review decisions. The project remains experimental. The maintainer will decide when to consider 1.0.
+Version 0.6.0 established the application API baseline. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) records the exact candidate and review decisions. The project remains experimental. The maintainer will decide when to consider 1.0.
+
+## Upgrade from 0.6.0 to 0.7.0
+
+Replace the header and rebuild all translation units. Existing requests keep the same defaults and bundled Ed25519 arithmetic. There are two independent opt-ins.
+
+- For smaller pools, select `bs_limits_tiny()`. Read the [32 KiB example](./SAFETY.md#tiny-profile) before changing any compile-time limits. They apply to all requests in the build.
+- For applications already linking libsodium, compile the [external adapter](../providers/README.md#ed25519-with-libsodium). It adds stack use and a limit on each signed message. Keep the default build if you need a single file with no external library.
 
 ## What to build against
 
@@ -23,6 +30,7 @@ Use the initializer functions and named fields. Rebuild all translation units wi
 | Profile | Build flags | Permitted algorithms in the request |
 | --- | --- | --- |
 | Default | None | Ed25519 by default |
+| External Ed25519 | `BISCUITS_NO_BUNDLED_CRYPTO` and the libsodium adapter | Ed25519 by default |
 | P-384 provider | `BISCUITS_WITH_P384` | Explicitly include `BS_ALLOW_P384` |
 | P-256 interoperability | Both `BISCUITS_WITH_P384` and `BISCUITS_WITH_P256` | Explicitly include `BS_ALLOW_P256` |
 
