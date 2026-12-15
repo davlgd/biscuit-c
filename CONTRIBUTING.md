@@ -36,6 +36,19 @@ make metrics
 
 Commit the generated header with its sources. Keep build products in the root build directory. The [external crypto test](./tests/build/no_bundled_crypto.c) belongs in source control.
 
+## Reproduce the ref10 import
+
+The committed [fragment](./src/45_ref10.inc) is sufficient for ordinary builds. Run `make check-ref10` to download the pinned release archive into the build directory and verify the import byte for byte. To regenerate after reviewing a change to the [importer](./tools/import_ref10.py), run `python3 tools/import_ref10.py build/libsodium-1.0.22.tar.gz --write`, then `make amalgamate metrics check-ref10`. Keep the upstream license intact. Review source selection, portable fallbacks and acceptance rules on every update.
+
+On a 64-bit development host with 128-bit integer support, run the following checks on the generated header.
+
+```sh
+make ref10 ref10-modes ref10-memory CC=clang
+make ref10 CC=clang REF10_CFLAGS='$(CFLAGS_ASAN) -O1'
+```
+
+The mode checks exercise explicit widths, automatic selection and incompatible options. The memory checks apply the symbol and stack gates to every ref10 build.
+
 ## Check your change
 
 Run the common checks from the root. The [CI workflow](./.github/workflows/ci.yml) tests Linux and macOS.
@@ -60,7 +73,7 @@ make fuzz-smoke FUZZ_SECONDS=45
 
 Linux also runs `make msan`. A separate [CodeQL workflow](./.github/workflows/codeql.yml) is configured for public repositories. Check its status independently. See the [fuzz targets](./fuzz/README.md) and [memory review checklist](./docs/SAFETY.md#review-checklist) for their limits.
 
-The [qualification report](./docs/QUALIFICATION.md) lists the optional provider, constrained memory and execution checks. Run `make differential` with the [provider prerequisites](./providers/README.md) to compare the four C profiles against the locked Rust reference.
+The [qualification report](./docs/QUALIFICATION.md) lists the optional provider, constrained memory and execution checks. Run `make differential` with the [provider prerequisites](./providers/README.md) on the same 64-bit development host to compare eight C profiles against the locked Rust reference.
 
 ## Commit messages
 

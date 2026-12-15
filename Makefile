@@ -316,6 +316,10 @@ example32: $(HEADER) | $(BUILD)
 	    $(CC) -m32 -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example32; \
 	    $(BUILD)/example32; \
 	done
+	@set -e; for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
+	    $(CC) -m32 -std=c99 -O2 -I. -DBISCUITS_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto32; \
+	    $(BUILD)/crypto32; \
+	done
 
 example-wasm: $(HEADER) | $(BUILD)
 	@$(ZIG) version
@@ -323,6 +327,10 @@ example-wasm: $(HEADER) | $(BUILD)
 	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_REF10" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
 	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example.wasm; \
 	    $(WASMTIME) --dir $(SAMPLES) $(BUILD)/example.wasm; \
+	done
+	@set -e; for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
+	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBISCUITS_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto.wasm; \
+	    $(WASMTIME) $(BUILD)/crypto.wasm; \
 	done
 
 # Independent consumer with no project-specific arithmetic or aliasing flags.

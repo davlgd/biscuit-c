@@ -54,6 +54,10 @@ Run `make profiles CC=clang` from the project root. Both profiles replay both [E
 
 `make stack` combines compiler frame sizes and a direct call graph at the same optimization level. Both pool configurations use the same compiled functions. Treat this number as an estimate. It excludes host code, interrupt frames and the [optional provider](../providers/README.md). Compiler settings and architecture change it.
 
+### Standalone ref10
+
+The [optional ref10 profiles](./MIGRATION.md#upgrade-from-070-to-080) use the same request pools. Their field elements, points and hash state are fixed-size local objects. The precomputed tables are read-only. Check where the linker places them on the target. All bundled profiles stream up to `BS_MAX_SIG_PARTS` message fragments without a variable-size stack buffer. Their total length plus 64 bytes must fit in the SHA-512 byte counter. The separate libsodium adapter has its own message limit. See [measurements and limitations](./QUALIFICATION.md#080-standalone-ref10).
+
 ### Tiny profile
 
 For constrained applications, `bs_limits_tiny()` selects 224 terms, 152 operations, 48 expressions, 32 predicates, 16 extra symbols, 32 facts, 44 rules, 44 checks and 8 policies per request. Iteration and work budgets keep their default values. A pool can fill up even with unused bytes in the arena.
