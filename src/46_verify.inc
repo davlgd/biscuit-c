@@ -1,21 +1,16 @@
 #ifdef BS_BUNDLED_CRYPTO
 
-/* ---------------------------------------------------------------------------
- * SHA-512, streaming, and detached Ed25519 verification
- *
- * Upstream's one-shot hash and its crypto_sign_open both want the whole input
- * in one contiguous buffer -- for verification that means signature followed
- * by message, and the message copied out again afterwards. Two buffers the
- * size of the input, in a library whose first invariant is that it never
- * allocates.
- *
- * So the hash is streamed and the verification equation is assembled here
- * instead. Every arithmetic operation below is the vendored one, called in
- * the same order upstream calls it; what changes is only where the bytes
- * live. tests/unit/test_crypto.c checks the result against the RFC 8032
- * vectors, rejection cases included, which is what makes that claim testable
- * rather than merely stated.
- * ------------------------------------------------------------------------ */
+/* Stream ordinary Ed25519 over R, the public key and all message fragments.
+ * The SHA-512 state and all curve temporaries have fixed size. No message
+ * copy, heap allocation or Ed25519ph substitution is needed. */
+
+static void bs_crypto_clear(void *ptr, size_t len) {
+  volatile unsigned char *bytes = (volatile unsigned char *)ptr;
+  size_t i;
+  for (i = 0U; i < len; ++i) {
+    bytes[i] = 0U;
+  }
+}
 
 #define BS_SHA512_BLOCK 128U
 #define BS_SHA512_DIGEST 64U
@@ -100,11 +95,13 @@ static void bs_sha512_final(bs_sha512 *h, uint8_t out[BS_SHA512_DIGEST]) {
   bs_na_ts64(&x[n - 8U], bits << 3U);
   (void)bs_na_crypto_hashblocks(h->state, x, n);
 
+  bs_crypto_clear(x, sizeof x);
   for (i = 0; i < BS_SHA512_DIGEST; i++) {
     out[i] = h->state[i];
   }
 }
 
+#ifndef BISCUITS_REF10
 /* Is the signature's S half a canonically reduced scalar, that is S < L?
  *
  * It has to be checked, and this cost the project a real defect. L*B is the
@@ -183,85 +180,90 @@ static int bs_point_is_small_order(bs_na_gf *q) {
   return diff == 0U;
 }
 
-/* Verify a detached Ed25519 signature.
- *
- * The equation is the one in RFC 8032 section 5.1.7: with A the public key,
- * R the first half of the signature and S the second,
- *
- *     S*B - SHA512(R || A || message) * A  ==  R
- *
- * A malformed key or a signature of the wrong width is a verification
- * failure, not a separate error: from the caller's side there is nothing to
- * distinguish "this token was not signed by you" from "this token's signature
- * could not even be parsed", and giving them different names invites a caller
- * to treat one as recoverable. */
+#endif
+
+/* RFC 8032 section 5.1.7. Only public signature verification uses
+ * variable-time group operations. The two paths share hashing and the
+ * comparison against the encoded R. */
 static bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
                                          const bs_span *parts,
                                          size_t part_count) {
+#ifdef BISCUITS_REF10
+  bs_r10_ge25519_p3 a;
+  bs_r10_ge25519_p2 point;
+#else
   bs_na_gf p[4];
   bs_na_gf q[4];
+#endif
   uint8_t h[BS_SHA512_DIGEST];
   uint8_t t[32];
   bs_sha512 sha;
   bs_span r;
   bs_span s;
 
-  if (pubkey.n != 32U || sig.n != 64U) {
+  size_t i;
+  uint64_t total = 64U;
+  if (!pubkey.p || !sig.p || pubkey.n != 32U || sig.n != 64U ||
+      part_count > BS_MAX_SIG_PARTS || (part_count != 0U && !parts) ||
+      !bs_span_slice(sig, 0U, 32U, &r) || !bs_span_slice(sig, 32U, 32U, &s)) {
     return BS_ERR_SIGNATURE;
   }
-  /* The two halves, taken through the span accessors rather than by pointer
-   * arithmetic, so invariant 4 holds here as everywhere else. */
-  if (!bs_span_slice(sig, 0U, 32U, &r) || !bs_span_slice(sig, 32U, 32U, &s)) {
+  for (i = 0U; i < part_count; ++i) {
+    if ((parts[i].n != 0U && !parts[i].p) || parts[i].n > UINT64_MAX - total) {
+      return BS_ERR_SIGNATURE;
+    }
+    total += parts[i].n;
+  }
+#ifdef BISCUITS_REF10
+  /* The strict checks follow libsodium 1.0.22's detached verifier.
+   * In particular, require a canonical public key and reject small-order R. */
+  if (!bs_r10_sc25519_is_canonical(s.p) ||
+      bs_r10_ge25519_has_small_order(r.p) ||
+      !bs_r10_ge25519_is_canonical(pubkey.p) ||
+      bs_r10_ge25519_has_small_order(pubkey.p) ||
+      bs_r10_ge25519_frombytes_negate_vartime(&a, pubkey.p) != 0) {
     return BS_ERR_SIGNATURE;
   }
-  /* Both guards match the reference's verify_strict. Neither is optional:
-   * see the notes on each. */
-  if (!bs_scalar_is_canonical(s)) {
+#else
+  if (!bs_scalar_is_canonical(s) || bs_na_unpackneg(q, pubkey.p) != 0 ||
+      bs_point_is_small_order(q)) {
     return BS_ERR_SIGNATURE;
   }
-  /* unpackneg yields -A, which is why the equation above is written with a
-   * subtraction and computed here with an addition. */
-  if (bs_na_unpackneg(q, pubkey.p) != 0) {
-    return BS_ERR_SIGNATURE;
-  }
-  if (bs_point_is_small_order(q)) {
-    return BS_ERR_SIGNATURE;
-  }
+#endif
 
   bs_sha512_init(&sha);
   bs_sha512_update(&sha, r);
   bs_sha512_update(&sha, pubkey);
-  {
-    size_t i;
-    for (i = 0; i < part_count; i++) {
-      bs_sha512_update(&sha, parts[i]);
-    }
+  for (i = 0U; i < part_count; ++i) {
+    bs_sha512_update(&sha, parts[i]);
   }
   bs_sha512_final(&sha, h);
+#ifdef BISCUITS_REF10
+  bs_r10_sc25519_reduce(h);
+  bs_r10_ge25519_double_scalarmult_vartime(&point, h, &a, s.p);
+  bs_r10_ge25519_tobytes(t, &point);
+#else
   bs_na_reduce(h);
-
   bs_na_scalarmult(p, q, h);
   bs_na_scalarbase(q, s.p);
   bs_na_add(p, q);
   bs_na_pack(t, p);
-
-  /* Constant-time comparison, from upstream. Signatures are public data, so
-   * this is belt rather than braces -- but a timing-variable memcmp here is
-   * the kind of detail a reviewer should not have to wonder about. */
-  if (bs_na_crypto_verify_32(r.p, t) != 0) {
-    return BS_ERR_SIGNATURE;
-  }
-  return BS_OK;
+#endif
+  return bs_na_crypto_verify_32(r.p, t) == 0 ? BS_OK : BS_ERR_SIGNATURE;
 }
 
 /* Derive a public key from a 32-byte seed, to check that the proof at the end
  * of an unsealed token really belongs to the last block's next key. */
 static bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]) {
   uint8_t h[BS_SHA512_DIGEST];
+#ifdef BS_REF10_FULL
+  bs_r10_ge25519_p3 p;
+#else
   bs_na_gf p[4];
+#endif
   bs_sha512 s;
 
-  if (seed.n != 32U) {
+  if (!seed.p || seed.n != 32U || !out) {
     return BS_ERR_SIGNATURE;
   }
   bs_sha512_init(&s);
@@ -271,8 +273,16 @@ static bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]) {
   h[0] &= 248U;
   h[31] &= 127U;
   h[31] |= 64U;
+#ifdef BS_REF10_FULL
+  bs_r10_ge25519_scalarmult_base(&p, h);
+  bs_r10_ge25519_p3_tobytes(out, &p);
+#else
   bs_na_scalarbase(p, h);
   bs_na_pack(out, p);
+#endif
+  bs_crypto_clear(&s, sizeof s);
+  bs_crypto_clear(h, sizeof h);
+  bs_crypto_clear(&p, sizeof p);
   return BS_OK;
 }
 

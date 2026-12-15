@@ -12,6 +12,10 @@ def main():
     reference, build, *suites = map(pathlib.Path, sys.argv[1:])
     shims = {name: Shim(build / name) for name in
              ("profile-default", "profile-small", "provider", "provider-full")}
+    for width in ("25", "51"):
+        for derivation in ("full", "compact"):
+            name = f"profile-ref10-{width}-{derivation}"
+            shims[name] = Shim(build / name)
     if len(suites) != 2:
         raise ValueError("Both pinned suites are required")
     for suite, expected in zip(suites, (50, 54)):

@@ -46,6 +46,23 @@ jobs:
         env:
           CC: ${{ matrix.cc }}
 
+  ref10:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cc: [gcc, clang]
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: make ref10 ref10-modes
+      - if: matrix.cc == 'clang'
+        run: make ref10-memory
+      - if: matrix.cc == 'clang'
+        run: make ref10 REF10_CFLAGS='$(CFLAGS_ASAN) -O1'
+
   portability:
     runs-on: ubuntu-latest
     steps:

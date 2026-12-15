@@ -26,7 +26,6 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wsign-conversion"
-#pragma GCC diagnostic ignored "-Wshadow"
 #endif
 
 #ifdef BS_REF10_WIDE
@@ -1925,6 +1924,7 @@ bs_r10_ge25519_frombytes_negate_vartime(bs_r10_ge25519_p3 *h, const unsigned cha
     bs_r10_fe25519 v;
     bs_r10_fe25519 v3;
     bs_r10_fe25519 vxx;
+    /* cppcheck-suppress variableScope */
     bs_r10_fe25519 m_root_check, p_root_check;
 
     bs_r10_fe25519_frombytes(h->bs_r10_Y, s);
@@ -5109,7 +5109,7 @@ static int
 bs_r10_ge25519_is_canonical(const unsigned char *s)
 {
     unsigned char c;
-    unsigned char bs_r10_d;
+    unsigned char bs_r10_byte;
     unsigned int  i;
 
     c = (s[31] & 0x7f) ^ 0x7f;
@@ -5117,9 +5117,9 @@ bs_r10_ge25519_is_canonical(const unsigned char *s)
         c |= s[i] ^ 0xff;
     }
     c = (((unsigned int) c) - 1U) >> 8;
-    bs_r10_d = (0xed - 1U - (unsigned int) s[0]) >> 8;
+    bs_r10_byte = (0xed - 1U - (unsigned int) s[0]) >> 8;
 
-    return 1 - (c & bs_r10_d & 1);
+    return 1 - (c & bs_r10_byte & 1);
 }
 
 static int
@@ -5527,12 +5527,13 @@ static int
 bs_r10_sodium_is_zero(const unsigned char *n, const size_t nlen)
 {
     size_t                 i;
-    volatile unsigned char bs_r10_d = 0U;
+    volatile unsigned char bs_r10_byte = 0U;
 
     for (i = 0U; i < nlen; i++) {
-        bs_r10_d |= n[i];
+        bs_r10_byte |= n[i];
     }
-    return 1 & ((bs_r10_d - 1) >> 8);
+    /* cppcheck-suppress shiftNegativeLHS */
+    return 1 & ((bs_r10_byte - 1) >> 8);
 }
 
 static inline int

@@ -64,6 +64,16 @@ def render(tar):
     groups = types[types.index("typedef struct"):types.index("void ge25519_tobytes")]
     shared = functions(field("ed25519_ref10.c"))
     shared["sodium_is_zero"] = functions(read("src/libsodium/sodium/utils.c"))["sodium_is_zero"]
+    # Avoid shadowing the field constant d in two independent helpers.
+    for name in ("ge25519_is_canonical", "sodium_is_zero"):
+        shared[name] = re.sub(r"\bd\b", "bs_r10_byte", shared[name])
+    # Preserve upstream scopes and the arithmetic right shift. The latter is
+    # implementation-defined in C99 and checked in the build configuration.
+    shared["sodium_is_zero"] = shared["sodium_is_zero"].replace(
+        "    return 1 &", "    /* cppcheck-suppress shiftNegativeLHS */\n    return 1 &")
+    decode = "ge25519_frombytes_negate_vartime"
+    shared[decode] = shared[decode].replace(
+        "    fe25519 m_root_check,", "    /* cppcheck-suppress variableScope */\n    fe25519 m_root_check,")
     # Preserve the table dimensions and the representation conditional.
     for name in ("ge25519_cmov8_base", "ge25519_double_scalarmult_vartime"):
         shared[name] = re.sub(r'^# include "(fe_\w+/base2?\.h)"',
@@ -136,7 +146,6 @@ def render(tar):
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wsign-conversion"
-#pragma GCC diagnostic ignored "-Wshadow"
 #endif
 
 {code}

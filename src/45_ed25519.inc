@@ -8,46 +8,15 @@
  *
  *   upstream:  https://tweetnacl.cr.yp.to/20140427/tweetnacl.c
  *   sha256:    02e65bc3013ff2168983365e55906bc783c4c7e0a60d8100f17bb303a17175c4
- *   extracted: the dependency closure of crypto_sign_open, minus the two
- *              functions replaced below -- so no signing, no key generation,
- *              no X25519, no secretbox, no Salsa20, no Poly1305.
  *
- * Writing new curve arithmetic for a project whose selling point is that it
- * can be audited would be a strange way to spend the trust. This is a
- * reviewed implementation with the changes listed below.
+ * The default build uses TweetNaCl curve arithmetic. All bundled builds
+ * share SHA-512 compression and the final byte comparison. Compact ref10
+ * builds also use TweetNaCl to derive the public key for an open proof.
+ * Only the required functions are compiled for each profile.
  *
- * Local changes:
- *
- *   1. Every symbol is prefixed bs_na_ and made static. Upstream declares
- *      file-scope identifiers named A, D, I, K, L, M, R, S, X, Y, Z, u8 and
- *      gf; in a header that a consumer includes, those are a collision
- *      waiting to happen.
- *   2. The `sv` and `FOR` macros are expanded or renamed, for the same reason.
- *   3. Scale signed carries by multiplication. Left-shifting a negative
- *      carry is undefined in C99, including in otherwise valid signatures.
- *
- * The extraction is checked against the RFC 8032 test vectors in
- * tests/unit/test_crypto.c, including rejection cases. If a rename had broken
- * the arithmetic, those vectors would not pass.
- *
- * What is NOT vendored: the ~20 lines that assemble the verification
- * equation, and the streaming SHA-512 around it, both in 46_verify.inc.
- * Upstream's crypto_sign_open requires the caller to hand it one buffer
- * holding signature followed by message, and copies the message out again --
- * two allocations proportional to the input, in a library whose first
- * invariant is that it never allocates. The RFC 8032 vectors check the result.
- *
- * This code is held to upstream's style, not to this project's: reformatting
- * vendored cryptography to look tidier is how bugs get introduced. It is
- * excluded from clang-format and its warnings are suppressed locally -- the
- * suppression is scoped to this block and nothing else.
- *
- * Define BISCUITS_NO_BUNDLED_CRYPTO to omit all of it and supply your own
- * verifier through BS_ED25519_VERIFY; see 10_config.inc.
- *
- * Note what is absent: verification needs no entropy. There is no
- * randombytes() here and no CSPRNG dependency anywhere in the library, which
- * is what lets it run on a target that has no source of randomness at all.
+ * The symbols have a bs_na_ prefix and internal linkage. Signed carries
+ * use multiplication in place of left shifts. The streaming adapter is
+ * in 46_verify.inc. The code below retains upstream formatting.
  * ------------------------------------------------------------------------ */
 
 /* clang-format off */
@@ -72,18 +41,23 @@
 typedef unsigned char bs_na_u8;
 typedef unsigned long bs_na_u32;
 typedef unsigned long long bs_na_u64;
+#ifndef BS_REF10_FULL
 typedef long long bs_na_i64;
 typedef bs_na_i64 bs_na_gf[16];
 
 static const bs_na_gf
   bs_na_gf0,
   bs_na_gf1 = {1},
+#ifndef BISCUITS_REF10
   bs_na_D = {0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203},
+#endif
   bs_na_D2 = {0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406},
   bs_na_X = {0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169},
-  bs_na_Y = {0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666},
-  bs_na_I = {0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83};
-
+  bs_na_Y = {0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666};
+#ifndef BISCUITS_REF10
+static const bs_na_gf bs_na_I = {0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83};
+#endif
+#endif
 
 static bs_na_u64 bs_na_dl64(const bs_na_u8 *x)
 {
@@ -114,6 +88,7 @@ static int bs_na_crypto_verify_32(const bs_na_u8 *x,const bs_na_u8 *y)
 }
 
 
+#ifndef BS_REF10_FULL
 static void bs_na_set25519(bs_na_gf r, const bs_na_gf a)
 {
   int i;
@@ -167,6 +142,7 @@ static void bs_na_pack25519(bs_na_u8 *o,const bs_na_gf n)
   }
 }
 
+#ifndef BISCUITS_REF10
 static int bs_na_neq25519(const bs_na_gf a, const bs_na_gf b)
 {
   bs_na_u8 c[32],d[32];
@@ -174,6 +150,7 @@ static int bs_na_neq25519(const bs_na_gf a, const bs_na_gf b)
   bs_na_pack25519(d,b);
   return bs_na_crypto_verify_32(c,d);
 }
+#endif
 
 static bs_na_u8 bs_na_par25519(const bs_na_gf a)
 {
@@ -182,12 +159,14 @@ static bs_na_u8 bs_na_par25519(const bs_na_gf a)
   return d[0]&1;
 }
 
+#ifndef BISCUITS_REF10
 static void bs_na_unpack25519(bs_na_gf o, const bs_na_u8 *n)
 {
   int i;
   BS_NA_FOR(i,16) o[i]=n[2*i]+((bs_na_i64)n[2*i+1]<<8);
   o[15]&=0x7fff;
 }
+#endif
 
 static void bs_na_A(bs_na_gf o,const bs_na_gf a,const bs_na_gf b)
 {
@@ -229,6 +208,7 @@ static void bs_na_inv25519(bs_na_gf o,const bs_na_gf i)
   BS_NA_FOR(a,16) o[a]=c[a];
 }
 
+#ifndef BISCUITS_REF10
 static void bs_na_pow2523(bs_na_gf o,const bs_na_gf i)
 {
   bs_na_gf c;
@@ -240,7 +220,8 @@ static void bs_na_pow2523(bs_na_gf o,const bs_na_gf i)
   }
   BS_NA_FOR(a,16) o[a]=c[a];
 }
-
+#endif
+#endif
 
 static bs_na_u64 bs_na_R(bs_na_u64 x,int c) { return (x >> c) | (x << (64 - c)); }
 static bs_na_u64 bs_na_Ch(bs_na_u64 x,bs_na_u64 y,bs_na_u64 z) { return (x & y) ^ (~x & z); }
@@ -320,6 +301,7 @@ static const bs_na_u8 bs_na_iv[64] = {
 } ;
 
 
+#ifndef BS_REF10_FULL
 static void bs_na_add(bs_na_gf p[4],bs_na_gf q[4])
 {
   bs_na_gf a,b,c,d,t,e,f,g,h;
@@ -387,8 +369,9 @@ static void bs_na_scalarbase(bs_na_gf p[4],const bs_na_u8 *s)
   bs_na_M(q[3],bs_na_X,bs_na_Y);
   bs_na_scalarmult(p,q,s);
 }
+#endif
 
-
+#ifndef BISCUITS_REF10
 static const bs_na_u64 bs_na_L[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10};
 
 static void bs_na_modL(bs_na_u8 *r,bs_na_i64 x[64])
@@ -461,6 +444,7 @@ static int bs_na_unpackneg(bs_na_gf r[4],const bs_na_u8 p[32])
   bs_na_M(r[3],r[0],r[1]);
   return 0;
 }
+#endif
 
 #undef BS_NA_FOR
 
