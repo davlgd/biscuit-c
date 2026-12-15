@@ -161,6 +161,15 @@ static int bs_term_eq(bs_world *w, bs_term a, bs_term b) {
       last = 1; /* null is always equal to itself */
       d--;
       continue;
+    case BS_T_CLOSURE:
+      /* A closure is not a value and has no equality. Its `as.list.at` is an
+       * index into the OPCODE pool, so letting it fall through to the
+       * container path below would read the term pool at an offset that means
+       * something else entirely. The parser never builds such a comparison,
+       * but the wire format can carry one. */
+      last = 0;
+      d--;
+      continue;
     default:
       break;
     }
@@ -1000,7 +1009,7 @@ again:
         st = BS_ERR_TYPE;
         goto failed;
       }
-      st = bs_re_match(e->syms, e->arena, a, b, &flag);
+      st = bs_re_match(e->w, e->syms, e->arena, a, b, &flag);
       if (st == BS_OK) {
         st = bs_push(e, bs_bool(flag));
       }

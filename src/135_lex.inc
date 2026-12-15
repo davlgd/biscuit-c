@@ -63,6 +63,7 @@ typedef struct bs_token_t {
   bs_span text;    /* identifiers, variables, strings: the bytes themselves */
   int64_t integer; /* BS_TK_INTEGER */
   uint64_t date;   /* BS_TK_DATE, seconds since the epoch */
+  int escaped;     /* BS_TK_STRING: `text` still holds an escape to decode */
   size_t at;       /* offset in the source, for reporting */
 } bs_token_t;
 
@@ -234,6 +235,16 @@ static bs_status bs_lex_date(const bs_lexer *l, size_t start, uint64_t *out,
   return BS_OK;
 }
 
+/* A missing lookahead byte never matches an operator suffix. */
+static uint8_t bs_lex_peek(const bs_lexer *l, size_t ahead) {
+  uint8_t byte;
+  if (l->pos >= l->src.n || ahead >= l->src.n - l->pos ||
+      !bs_span_at(l->src, l->pos + ahead, &byte)) {
+    return 0;
+  }
+  return byte;
+}
+
 static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
   uint8_t c = 0;
   uint8_t d = 0;
@@ -267,11 +278,18 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
                : BS_ERR_MALFORMED;
   }
 
-  /* A string. Escapes match what the printer does *not* emit, so they exist
-   * for hand-written source rather than for round-tripping. */
+  /* A string.
+   *
+   * The specification's grammar allows "any printable UTF-8 character except
+   * `\"` which must be escaped as `\\\"`" -- so an escaped quote is not an
+   * exotic input, it is the only way to write a quote at all. The span
+   * recorded here is the raw source; `escaped` tells the parser it has to
+   * decode before interning, because a symbol table holding the two bytes
+   * `\\"` is a different string from one holding `"`. */
   if (c == (uint8_t)'"') {
     l->pos++;
     start = l->pos;
+    t->escaped = 0;
     while (bs_span_at(l->src, l->pos, &c)) {
       if (c == (uint8_t)'"') {
         t->kind = (uint8_t)BS_TK_STRING;
@@ -285,6 +303,9 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
         l->pos++;
         if (!bs_span_at(l->src, l->pos, &c)) {
           return BS_ERR_MALFORMED;
+        }
+        if (c == (uint8_t)'"') {
+          t->escaped = 1;
         }
       }
       l->pos++;
@@ -403,7 +424,8 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
       bs_span word;
       if (bs_span_slice(l->src, start, name_end - start, &word) &&
           (bs_span_eq(word, bs_span_make("ed25519", 7U)) ||
-           bs_span_eq(word, bs_span_make("secp256r1", 9U)))) {
+           bs_span_eq(word, bs_span_make("secp256r1", 9U)) ||
+           bs_span_eq(word, bs_span_make("secp384r1", 9U)))) {
         l->pos++;
         while (bs_span_at(l->src, l->pos, &c) && bs_hex_digit(c, &d)) {
           l->pos++;
@@ -424,7 +446,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
   /* Punctuation. The longest match wins, so `===` is never read as `==`
    * followed by `=`. */
   t->kind = (uint8_t)BS_TK_PUNCT;
-  (void)bs_span_at(l->src, l->pos + 1U, &d);
+  d = bs_lex_peek(l, 1U);
   switch (c) {
   case (uint8_t)'(':
     t->punct = (uint8_t)BS_P_LPAREN;
@@ -515,8 +537,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     l->pos++;
     return BS_OK;
   case (uint8_t)'=': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'=' && e == (uint8_t)'=') {
       t->punct = (uint8_t)BS_P_EQ3;
       l->pos += 3U;
@@ -530,8 +551,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     return BS_ERR_MALFORMED; /* a lone `=` means nothing */
   }
   case (uint8_t)'!': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'=' && e == (uint8_t)'=') {
       t->punct = (uint8_t)BS_P_NEQ3;
       l->pos += 3U;
@@ -547,8 +567,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     return BS_OK;
   }
   case (uint8_t)'&': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'&') {
       /* `&&!` is the eager form: it evaluates both sides. */
       t->punct = (e == (uint8_t)'!') ? (uint8_t)BS_P_AND2E : (uint8_t)BS_P_AND2;
@@ -560,8 +579,7 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
     return BS_OK;
   }
   case (uint8_t)'|': {
-    uint8_t e = 0;
-    (void)bs_span_at(l->src, l->pos + 2U, &e);
+    uint8_t e = bs_lex_peek(l, 2U);
     if (d == (uint8_t)'|') {
       t->punct = (e == (uint8_t)'!') ? (uint8_t)BS_P_OR2E : (uint8_t)BS_P_OR2;
       l->pos += (e == (uint8_t)'!') ? 3U : 2U;

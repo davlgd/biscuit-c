@@ -1,0 +1,76 @@
+# Contributing to biscuits.h
+
+Start with the [library overview](./README.md). These guidelines apply to contributors and coding agents. Agents also follow [AGENTS.md](./AGENTS.md).
+
+## Propose a change
+
+Use [GitHub Issues](https://github.com/davlgd/biscuits.h/issues) for design questions and reproducible bugs. Discuss changes to the public API, cryptographic profile or memory model before implementation. Follow the [security policy](./SECURITY.md) for sensitive reports.
+
+## Set up the project
+
+Follow the [quick start](./README.md#quick-start) to clone the repository. Development also needs GNU Make, Python 3 and Clang. Use GCC as a second compiler on Linux.
+
+For an existing checkout, run this from the repository root.
+
+```bash
+git submodule update --init --recursive
+make
+```
+
+The default target builds the header and runs the unit, conformance, portable arithmetic, external crypto and invariant checks.
+
+## Edit the library
+
+Change the fragments in [src](./src/). The [generator](./tools/amalgamate.py) defines their order. A new fragment needs an entry there.
+
+Regenerate the header and the README measurements after changing a fragment.
+
+```bash
+make amalgamate
+make metrics
+```
+
+Commit the generated header with its sources. Keep build products in the root build directory. The [external crypto test](./tests/build/no_bundled_crypto.c) belongs in source control.
+
+## Check your change
+
+Run the common checks from the root. The [CI workflow](./.github/workflows/ci.yml) tests Linux and macOS.
+
+```bash
+make check-amalgamation
+make test conformance-v7
+make example
+make invariants stack check-metrics size
+make asan conformance-asan
+```
+
+The [conformance guide](./tests/conformance/README.md) explains the two suites. The first 7.0 run needs network access, curl, shasum and tar. The size report depends on the target and compiler.
+
+The remaining jobs need LLVM with clang-tidy, scan-build and libFuzzer, plus cppcheck. Use the clang-format version pinned in the [Makefile](./Makefile). With uvx installed, Make selects that version.
+
+```bash
+make format-check tidy cppcheck
+make analyze
+make fuzz-smoke FUZZ_SECONDS=45
+```
+
+Linux also runs `make msan`. [CodeQL](./.github/workflows/codeql.yml) runs on public repositories. See the [fuzz targets](./fuzz/README.md) and [memory review checklist](./docs/SAFETY.md#review-checklist) for their limits.
+
+## Commit messages
+
+Use an English imperative subject that describes one change. Examples from the history follow.
+
+```text
+Add token-wide symbol and public key tables, predicate, fact and scope printers
+Parse Datalog source: an iterative lexer and parser, with tests
+```
+
+## Open a pull request
+
+Target `main` and link the issue. Describe the observable change, the checks you ran, and any changes to memory use or compatibility. List skipped checks and their reasons. A draft pull request can run CI while review continues.
+
+Before merging, resolve review findings and repeat affected checks. For milestone work, record agreement from the adversarial reviewer on the final revision. Publish a version tag only after the milestone criteria and CI pass on the integrated revision.
+
+## Contributions made with AI tools
+
+AI-assisted contributions are welcome. Disclosure and AI-specific commit trailers are optional. The author remains responsible for the change, its tests and the accuracy of the review. The same reporting rules apply to everyone.

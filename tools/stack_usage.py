@@ -6,10 +6,8 @@ whose whole stack is a few kilobytes. A claim like that has to be a number, and
 the number has to come from the compiler rather than from reading the code.
 
 Two inputs: `-fstack-usage`, which reports each function's own frame, and the
-call graph from the LLVM IR -- the same graph tools/check_invariants.py uses to
-prove there is no recursion. Because there is no recursion and no indirect
-call, the deepest path is a straightforward longest-path over a DAG, and the
-answer is exact rather than an estimate.
+call graph from the LLVM IR. The estimate follows direct library calls only. Host
+callbacks and provider code require separate budgets.
 
 What it does not include: the caller's own frame, interrupt or signal frames,
 and any red zone. Treat it as the library's contribution.

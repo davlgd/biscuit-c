@@ -25,6 +25,7 @@
 #include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #define BS_ASSERT(cond) assert(cond)
 
@@ -42,13 +43,17 @@ static char fuzz_render_buf[FUZZ_RENDER_BYTES];
 
 static inline bs_arena *fuzz_arena(void) {
   static bs_arena a;
-  (void)bs_arena_init(&a, fuzz_arena_buf, sizeof fuzz_arena_buf);
+  if (bs_arena_init(&a, fuzz_arena_buf, sizeof fuzz_arena_buf) != BS_OK) {
+    abort();
+  }
   return &a;
 }
 
 static inline bs_writer *fuzz_writer(void) {
   static bs_writer w;
-  (void)bs_writer_init(&w, fuzz_render_buf, sizeof fuzz_render_buf);
+  if (bs_writer_init(&w, fuzz_render_buf, sizeof fuzz_render_buf) != BS_OK) {
+    abort();
+  }
   return &w;
 }
 

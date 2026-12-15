@@ -156,7 +156,9 @@ static int bs_scalar_is_canonical(bs_span s) {
  * known small-order encodings: three doublings cost almost nothing next to
  * the scalar multiplication already happening, and a table is a transcription
  * that can be got wrong silently. */
-static int bs_point_is_small_order(const bs_na_gf *q) {
+/* Before C23 a pointer to an array cannot implicitly acquire const on
+ * its element type. This helper reads q and doubles a local copy. */
+static int bs_point_is_small_order(bs_na_gf *q) {
   bs_na_gf p[4];
   uint8_t enc[32];
   size_t i;

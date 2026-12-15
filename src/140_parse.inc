@@ -113,15 +113,63 @@ static int bs_p_unhex(bs_span text, uint8_t *out, size_t cap) {
   return 1;
 }
 
+/* Decode the escapes a string literal carries, into the arena.
+ *
+ * The specification mandates exactly one: `\"` for a quote. A backslash
+ * before anything else is a literal backslash, which is what the grammar's
+ * "any printable UTF-8 character except `"`" leaves it as. Decoding more than
+ * the specification defines would make this dialect reject sources the
+ * reference accepts. */
+static bs_status bs_p_unescape(bs_parser *p, bs_span in, bs_span *out) {
+  uint8_t *buf =
+      (uint8_t *)bs_arena_alloc(p->arena, (in.n == 0U) ? 1U : in.n, 1U);
+  size_t n = 0;
+  size_t i = 0;
+
+  if (buf == NULL) {
+    return BS_ERR_NOMEM;
+  }
+  while (i < in.n) {
+    uint8_t c = 0;
+    uint8_t next = 0;
+    if (!bs_span_at(in, i, &c)) {
+      return BS_ERR_MALFORMED;
+    }
+    if (c == (uint8_t)'\\' && bs_span_at(in, i + 1U, &next) &&
+        next == (uint8_t)'"') {
+      buf[n] = (uint8_t)'"';
+      i += 2U;
+    } else {
+      buf[n] = c;
+      i++;
+    }
+    n++;
+  }
+  *out = bs_span_make(buf, n);
+  return BS_OK;
+}
+
 /* A scalar: everything that is not a container. */
 static bs_status bs_p_scalar(bs_parser *p, bs_term *out) {
   bs_status st;
 
   switch (p->tok.kind) {
-  case BS_TK_STRING:
+  case BS_TK_STRING: {
+    bs_span text = p->tok.text;
     out->kind = (uint8_t)BS_T_STRING;
-    st = bs_symtab_intern(p->syms, p->tok.text, &out->as.sym);
+    if (p->tok.escaped) {
+      /* `\"` denotes one quote. Interning the two source bytes instead
+       * makes the literal name a different string than the one it means --
+       * and since a token's symbol table is attacker-chosen, a block could
+       * then satisfy a policy naming a string it does not contain. */
+      st = bs_p_unescape(p, text, &text);
+      if (st != BS_OK) {
+        return st;
+      }
+    }
+    st = bs_symtab_intern(p->syms, text, &out->as.sym);
     return (st == BS_OK) ? bs_p_advance_after_operand(p) : st;
+  }
   case BS_TK_VARIABLE:
     out->kind = (uint8_t)BS_T_VARIABLE;
     st = bs_symtab_intern(p->syms, p->tok.text, &out->as.sym);
@@ -979,8 +1027,7 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
     bs_span hex;
 
     /* The token spans the algorithm too, so the digits start after the
-     * slash. Only Ed25519 keys are resolved here; a secp256r1 scope parses
-     * and matches nothing, because no block in this build carries one. */
+     * slash. Only Ed25519 keys are resolved here. ECDSA is unsupported. */
     if (!bs_span_slice(p->tok.text, 0U, 8U, &hex) ||
         !bs_span_eq(hex, bs_span_make("ed25519/", 8U)) ||
         !bs_span_slice(p->tok.text, 8U, p->tok.text.n - 8U, &hex)) {
@@ -1186,9 +1233,8 @@ static bs_status bs_p_queries(bs_parser *p, uint32_t *at, uint32_t *count) {
 /* The source a statement occupies, without the whitespace that followed it.
  * The check printer works from an encoding; the authorizer has none, so a
  * failing check is reported in the words its author wrote. */
-static bs_span bs_p_since(const bs_parser *p, size_t start) {
+static int bs_p_since(const bs_parser *p, size_t start, bs_span *out) {
   size_t end = p->tok.at;
-  bs_span out = bs_span_make(NULL, 0);
 
   while (end > start) {
     uint8_t c = 0;
@@ -1197,8 +1243,7 @@ static bs_span bs_p_since(const bs_parser *p, size_t start) {
     }
     end--;
   }
-  (void)bs_span_slice(p->lex.src, start, end - start, &out);
-  return out;
+  return end >= start && bs_span_slice(p->lex.src, start, end - start, out);
 }
 
 static bs_status bs_p_statement(bs_parser *p) {
@@ -1238,7 +1283,9 @@ static bs_status bs_p_statement(bs_parser *p) {
       }
       c.kind = kind;
       c.block = (uint32_t)p->block;
-      c.src = bs_p_since(p, start);
+      if (!bs_p_since(p, start, &c.src)) {
+        return BS_ERR_MALFORMED;
+      }
       c.from_text = 1;
       if (p->w->check_count >= p->w->check_cap) {
         return BS_ERR_NOMEM;

@@ -133,9 +133,8 @@ static void test_token_from_text(void) {
 
   /* The same bytes, with the prefix the specification allows. */
   {
-    char prefixed[1024];
+    char prefixed[1024] = "biscuit:";
     REQUIRE(sizeof SAMPLE_TOKEN + 8U < sizeof prefixed);
-    memcpy(prefixed, "biscuit:", 8U);
     memcpy(prefixed + 8, SAMPLE_TOKEN, sizeof SAMPLE_TOKEN);
     REQUIRE(bs_arena_init(&A, arena_buf, sizeof arena_buf) == BS_OK);
     CHECK(bs_token_parse_text(&A, text(prefixed), &t) == BS_OK);

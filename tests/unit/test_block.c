@@ -26,7 +26,7 @@ static bs_arena A;
 
 static void reset(void) {
   memset(render_buf, 0, sizeof render_buf);
-  (void)bs_writer_init(&W, render_buf, sizeof render_buf);
+  REQUIRE(bs_writer_init(&W, render_buf, sizeof render_buf) == BS_OK);
 }
 
 static int rendered(const char *expect) {
@@ -53,6 +53,15 @@ static void put_term_string(buf *w, uint32_t field, uint64_t symbol) {
   put_tag(&t, BS_F_TERM_STRING, BS_PB_VARINT);
   put_varint(&t, symbol);
   put_bytes(w, field, t.b, t.n);
+}
+
+/* Start a Block, with the datalog version every conforming block carries.
+ * The loader refuses a block without one, so a fixture that omits it is
+ * testing a token no implementation would accept. */
+static void begin_block(buf *b) {
+  b->n = 0;
+  put_tag(b, BS_F_BLOCK_VERSION, BS_PB_VARINT);
+  put_varint(b, BS_DATALOG_VERSION_MAX);
 }
 
 /* A SignedBlock whose payload is the given Block bytes. */
@@ -112,10 +121,10 @@ static void test_symbol_indices_span_the_whole_token(void) {
   /* Block 0 contributes two symbols, block 1 contributes two more. The second
    * block's first symbol must be index 1026, not 1024: the numbering is
    * token-wide and continues across blocks. */
-  b0.n = 0;
+  begin_block(&b0);
   put_string_field(&b0, BS_F_BLOCK_SYMBOLS, "alpha");
   put_string_field(&b0, BS_F_BLOCK_SYMBOLS, "beta");
-  b1.n = 0;
+  begin_block(&b1);
   put_string_field(&b1, BS_F_BLOCK_SYMBOLS, "gamma");
   put_string_field(&b1, BS_F_BLOCK_SYMBOLS, "delta");
 
@@ -612,8 +621,48 @@ static void put_fact_block(buf *w, uint64_t name, const buf *terms) {
   }
   fact.n = 0;
   put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
-  w->n = 0;
+  begin_block(w);
   put_bytes(w, BS_F_BLOCK_FACTS, fact.b, fact.n);
+}
+
+static void test_block_reference_visibility(void) {
+  buf first;
+  buf second;
+  buf terms;
+  buf scope;
+  bs_signed_block blocks[2];
+  bs_token token;
+  bs_tables tables;
+
+  memset(blocks, 0, sizeof blocks);
+  memset(&token, 0, sizeof token);
+  token.blocks = blocks;
+  token.block_count = 2U;
+  terms.n = 0;
+  put_term_string(&terms, BS_F_PREDICATE_TERMS, 1024U);
+  put_fact_block(&first, 4U, &terms);
+  begin_block(&second);
+  put_string_field(&second, BS_F_BLOCK_SYMBOLS, "file");
+  blocks[0].block = span_of(&first);
+  blocks[1].block = span_of(&second);
+  REQUIRE(bs_arena_init(&A, arena_buf, sizeof arena_buf) == BS_OK);
+  CHECK(bs_tables_build(&A, &token, &tables) == BS_ERR_MALFORMED);
+
+  /* Earlier ordinary blocks are visible, but never to a third party. */
+  blocks[0].block = span_of(&second);
+  blocks[1].block = span_of(&first);
+  CHECK(bs_tables_build(&A, &token, &tables) == BS_OK);
+  CHECK(bs_tables_build_block(&A, span_of(&first), &tables) ==
+        BS_ERR_MALFORMED);
+  put_string_field(&first, BS_F_BLOCK_SYMBOLS, "local");
+  CHECK(bs_tables_build_block(&A, span_of(&first), &tables) == BS_OK);
+
+  scope.n = 0;
+  put_tag(&scope, BS_F_SCOPE_PUBLIC_KEY, BS_PB_VARINT);
+  put_varint(&scope, 0U);
+  put_bytes(&first, BS_F_BLOCK_SCOPE, scope.b, scope.n);
+  CHECK(bs_tables_build_block(&A, span_of(&first), &tables) ==
+        BS_ERR_MALFORMED);
 }
 
 /* An encoded container nested `depth` levels deep, as a Term. */
@@ -724,7 +773,7 @@ static void test_load_rejects_malformed_facts(void) {
 
   /* A fact with no predicate. */
   fact.n = 0;
-  block.n = 0;
+  begin_block(&block);
   put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
   CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
 
@@ -733,7 +782,7 @@ static void test_load_rejects_malformed_facts(void) {
   put_term_string(&pred, BS_F_PREDICATE_TERMS, 1024U);
   fact.n = 0;
   put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
-  block.n = 0;
+  begin_block(&block);
   put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
   CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
 
@@ -743,7 +792,7 @@ static void test_load_rejects_malformed_facts(void) {
   put_varint(&pred, 9999U);
   fact.n = 0;
   put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
-  block.n = 0;
+  begin_block(&block);
   put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
   CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
 }
@@ -800,7 +849,7 @@ static void put_rule_block(buf *w, const buf *scopes) {
   for (i = 0; i < scopes->n; i++) {
     put(&rule, scopes->b[i]);
   }
-  w->n = 0;
+  begin_block(w);
   put_bytes(w, BS_F_BLOCK_RULES, rule.b, rule.n);
 }
 
@@ -964,12 +1013,69 @@ static void test_scope_resolution(void) {
   CHECK(trust_of(&block, 1U, &tok, &tab, &trust) == BS_ERR_MALFORMED);
 }
 
+/* A block must declare a datalog format this build implements, and must
+ * declare one at all. Loading it under the rules of a different version is
+ * how a field comes to mean something its author did not write. */
+static void test_block_version_is_enforced(void) {
+  static const uint64_t BAD[] = {0U, 1U, 2U, 7U, 100U};
+  buf terms;
+  buf block;
+  bs_world w;
+  bs_symtab syms;
+  size_t k;
+
+  terms.n = 0;
+  put_term_string(&terms, BS_F_PREDICATE_TERMS, 1024U);
+
+  for (k = 0; k < sizeof BAD / sizeof BAD[0]; k++) {
+    put_fact_block(&block, 4U, &terms);
+    /* Overwrite the version begin_block wrote by appending another: the
+     * loader must object to the out-of-range one wherever it appears. */
+    put_tag(&block, BS_F_BLOCK_VERSION, BS_PB_VARINT);
+    put_varint(&block, BAD[k]);
+    CHECK(load_one(&block, &w, &syms) == BS_ERR_UNSUPPORTED);
+  }
+
+  /* And a block with no version at all. */
+  {
+    buf pred;
+    buf fact;
+    pred.n = 0;
+    put_tag(&pred, BS_F_PREDICATE_NAME, BS_PB_VARINT);
+    put_varint(&pred, 4U);
+    fact.n = 0;
+    put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
+    block.n = 0;
+    put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
+    CHECK(load_one(&block, &w, &syms) == BS_ERR_MALFORMED);
+  }
+
+  /* Every version in range is accepted. */
+  for (k = BS_DATALOG_VERSION_MIN; k <= BS_DATALOG_VERSION_MAX; k++) {
+    buf pred;
+    buf fact;
+    pred.n = 0;
+    put_tag(&pred, BS_F_PREDICATE_NAME, BS_PB_VARINT);
+    put_varint(&pred, 4U);
+    put_term_string(&pred, BS_F_PREDICATE_TERMS, 1024U);
+    fact.n = 0;
+    put_bytes(&fact, BS_F_FACT_PREDICATE, pred.b, pred.n);
+    block.n = 0;
+    put_tag(&block, BS_F_BLOCK_VERSION, BS_PB_VARINT);
+    put_varint(&block, k);
+    put_bytes(&block, BS_F_BLOCK_FACTS, fact.b, fact.n);
+    CHECK(load_one(&block, &w, &syms) == BS_OK);
+  }
+}
+
 int main(void) {
   tables_for_tests();
   test_symbol_indices_span_the_whole_token();
+  test_block_reference_visibility();
   test_tables_reject_bad_arguments();
   test_predicate_printing();
   test_fact_printing();
+  test_block_version_is_enforced();
   test_truncation_is_reported();
   test_scope_printing();
   test_world_reserves_everything_up_front();

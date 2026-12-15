@@ -65,7 +65,9 @@ static bs_status bs_pb_pubkey(bs_span in, bs_public_key *out) {
     }
     break;
   case (uint64_t)BS_ALG_SECP256R1:
-    if (key.n != BS_SECP256R1_PUBKEY_LEN ||
+  case (uint64_t)BS_ALG_SECP384R1:
+    if (key.n != (alg == BS_ALG_SECP256R1 ? BS_SECP256R1_PUBKEY_LEN
+                                          : BS_SECP384R1_PUBKEY_LEN) ||
         (key.p[0] != 0x02U && key.p[0] != 0x03U)) {
       return BS_ERR_MALFORMED;
     }

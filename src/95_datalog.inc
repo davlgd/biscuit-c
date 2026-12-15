@@ -268,3 +268,118 @@ BS_API bs_status bs_block_print(bs_writer *w, bs_arena *a, const bs_tables *tab,
 
   return bs_writer_overflow(w) ? BS_ERR_NOMEM : BS_OK;
 }
+
+/* Check reference visibility while the table builder still knows the
+ * prefix available to each block. Follow only fields that can lead to
+ * indices. Opaque bytes, strings and unknown fields are never traversed.
+ * This is independent of formatting and of the evaluator's pool sizes. */
+static bs_status bs_block_references(bs_span block, size_t symbols,
+                                     size_t keys) {
+  enum {
+    REF_SKIP,
+    REF_SYMBOL,
+    REF_KEY,
+    REF_BLOCK,
+    REF_FACT,
+    REF_CHECK,
+    REF_RULE,
+    REF_SCOPE,
+    REF_PRED,
+    REF_EXPR,
+    REF_OP,
+    REF_CALL,
+    REF_CLOSURE,
+    REF_TERM,
+    REF_LIST,
+    REF_MAP,
+    REF_ENTRY,
+    REF_MAPKEY
+  };
+  static const uint8_t fields[][BS_F_TERM_MAP + 1U] = {
+      [REF_BLOCK] = {[BS_F_BLOCK_FACTS] = REF_FACT,
+                     [BS_F_BLOCK_RULES] = REF_RULE,
+                     [BS_F_BLOCK_CHECKS] = REF_CHECK,
+                     [BS_F_BLOCK_SCOPE] = REF_SCOPE},
+      [REF_FACT] = {[BS_F_FACT_PREDICATE] = REF_PRED},
+      [REF_CHECK] = {[BS_F_CHECK_QUERIES] = REF_RULE},
+      [REF_RULE] = {[BS_F_RULE_HEAD] = REF_PRED,
+                    [BS_F_RULE_BODY] = REF_PRED,
+                    [BS_F_RULE_EXPRESSIONS] = REF_EXPR,
+                    [BS_F_RULE_SCOPE] = REF_SCOPE},
+      [REF_SCOPE] = {[BS_F_SCOPE_PUBLIC_KEY] = REF_KEY},
+      [REF_PRED] = {[BS_F_PREDICATE_NAME] = REF_SYMBOL,
+                    [BS_F_PREDICATE_TERMS] = REF_TERM},
+      [REF_EXPR] = {[BS_F_EXPR_OPS] = REF_OP},
+      [REF_OP] = {[BS_F_OP_VALUE] = REF_TERM,
+                  [BS_F_OP_UNARY] = REF_CALL,
+                  [BS_F_OP_BINARY] = REF_CALL,
+                  [BS_F_OP_CLOSURE] = REF_CLOSURE},
+      [REF_CALL] = {[BS_F_OPFFI] = REF_SYMBOL},
+      [REF_CLOSURE] = {[BS_F_CLOSURE_PARAMS] = REF_SYMBOL,
+                       [BS_F_CLOSURE_OPS] = REF_OP},
+      [REF_TERM] = {[BS_F_TERM_VARIABLE] = REF_SYMBOL,
+                    [BS_F_TERM_STRING] = REF_SYMBOL,
+                    [BS_F_TERM_SET] = REF_LIST,
+                    [BS_F_TERM_ARRAY] = REF_LIST,
+                    [BS_F_TERM_MAP] = REF_MAP},
+      [REF_LIST] = {[1] = REF_TERM},
+      [REF_MAP] = {[1] = REF_ENTRY},
+      [REF_ENTRY] = {[BS_F_MAPENTRY_KEY] = REF_MAPKEY,
+                     [BS_F_MAPENTRY_VALUE] = REF_TERM},
+      [REF_MAPKEY] = {[BS_F_MAPKEY_STRING] = REF_SYMBOL},
+  };
+  /* Up to two messages per nested closure and three per nested map,
+   * plus the path from the block to the outermost expression and term. */
+  struct {
+    bs_cursor cursor;
+    uint8_t kind;
+  } stack[8U + (5U * BS_MAX_DEPTH)];
+  size_t depth = 1U;
+
+  stack[0].cursor = bs_cursor_make(block);
+  stack[0].kind = REF_BLOCK;
+  while (depth > 0U) {
+    bs_cursor *c = &stack[depth - 1U].cursor;
+    bs_pb_field f;
+    uint8_t next;
+    if (bs_cursor_done(c)) {
+      depth--;
+      continue;
+    }
+    if (!bs_pb_next(c, &f)) {
+      return BS_ERR_MALFORMED;
+    }
+    if (f.number > BS_F_TERM_MAP) {
+      continue;
+    }
+    next = fields[stack[depth - 1U].kind][f.number];
+    if (next == REF_SKIP) {
+      continue;
+    }
+    if (next == REF_SYMBOL || next == REF_KEY) {
+      uint64_t id = f.varint;
+      if (f.wire != BS_PB_VARINT) {
+        return BS_ERR_MALFORMED;
+      }
+      if (next == REF_KEY) {
+        if (id >= keys) {
+          return BS_ERR_MALFORMED;
+        }
+      } else if (id < BS_SYMBOL_OFFSET ? id >= BS_DEFAULT_SYMBOL_COUNT
+                                       : id - BS_SYMBOL_OFFSET >= symbols) {
+        return BS_ERR_MALFORMED;
+      }
+      continue;
+    }
+    if (f.wire != BS_PB_BYTES) {
+      return BS_ERR_MALFORMED;
+    }
+    if (depth >= sizeof stack / sizeof stack[0]) {
+      return BS_ERR_DEPTH;
+    }
+    stack[depth].cursor = bs_cursor_make(f.bytes);
+    stack[depth].kind = next;
+    depth++;
+  }
+  return BS_OK;
+}

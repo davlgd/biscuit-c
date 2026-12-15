@@ -5,14 +5,14 @@
 #define BS_VERSION_MAJOR 0
 #define BS_VERSION_MINOR 1
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.1.0-dev"
+#define BS_VERSION_STRING "0.1.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
  *
- * Every fallible entry point returns a bs_status. There is no errno, no
- * out-of-band error state and no partially-constructed value handed back on
- * failure: on anything other than BS_OK, output parameters are untouched.
+ * Only use results after success. An error can leave outputs and mutable
+ * state partially populated unless a function explicitly says otherwise.
+ * Discard a failed evaluation and reset its arena before starting another.
  * ------------------------------------------------------------------------ */
 
 typedef enum bs_status {
@@ -89,14 +89,9 @@ BS_API BS_MUST_USE int bs_take_bytes(bs_cursor *c, size_t n, bs_span *out);
 /* ---------------------------------------------------------------------------
  * Arena
  *
- * All memory used by this library comes from one caller-provided buffer.
- * There is no free: the arena is reset or discarded as a whole. Use-after-free
- * and double-free are therefore not bugs this code can express (invariant 1).
- *
- * Exhaustion is sticky. Once an allocation fails the arena stays failed, so a
- * long chain of allocations can be written without a branch after each one and
- * checked once at the end. Forgetting that final check cannot corrupt memory:
- * every failed allocation returns NULL, and NULL is never written through.
+ * The caller provides working storage. Keep it separate from borrowed input.
+ * Reset invalidates all allocations, preserves the peak and does not erase
+ * bytes. Check every allocation before use. Failure is sticky until reset.
  * ------------------------------------------------------------------------ */
 
 typedef struct bs_arena {
@@ -107,8 +102,7 @@ typedef struct bs_arena {
   int failed;  /* sticky exhaustion flag */
 } bs_arena;
 
-/* Widest scalar this library ever stores. No floating point (invariant 5),
- * so no long double, and the alignment stays 8 on every target we support. */
+/* Storage alignment budget for the library's scalar and pointer types. */
 typedef union bs_max_align {
   long long ll;
   void *p;
@@ -117,8 +111,8 @@ typedef union bs_max_align {
 
 #define BS_ALIGN_MAX (sizeof(bs_max_align))
 
-/* buf may be NULL only if cap is 0, which yields an arena that fails every
- * allocation -- useful for measuring how much memory a workload would need.
+/* buf may be NULL only if cap is 0, which yields an empty arena.
+ * Peak usage only measures successful reservations.
  *
  * A misaligned buffer is accepted: the leading pad is absorbed and the usable
  * capacity shrinks accordingly, so carving an arena out of a larger buffer is
@@ -154,6 +148,7 @@ BS_API BS_MUST_USE int bs_arena_failed(const bs_arena *a);
 typedef enum bs_alg {
   BS_ALG_ED25519 = 0,
   BS_ALG_SECP256R1 = 1,
+  BS_ALG_SECP384R1 = 2,
 } bs_alg;
 
 typedef struct bs_public_key {
@@ -273,10 +268,10 @@ BS_API BS_MUST_USE bs_status bs_term_print(bs_writer *w, const bs_symbols *sym,
 /* ---------------------------------------------------------------------------
  * Token-wide tables
  *
- * Symbols and public keys are referenced by index, and the indices span the
- * whole token: each block's arrays are appended in block order, authority
- * first. So they cannot be read one block at a time -- the tables are built
- * once from the parsed token, then every block is read against them.
+ * Each ordinary block can reference its own symbols and public keys and
+ * those of earlier ordinary blocks. bs_tables_build checks these references
+ * before publishing the combined tables. For each third-party block call
+ * bs_tables_build_block separately to validate and use its private tables.
  *
  * Like bs_token, these borrow: the spans point into the token's own bytes,
  * and only the two index arrays come from the arena.
@@ -332,12 +327,7 @@ BS_API BS_MUST_USE bs_status bs_check_print(bs_writer *w, bs_arena *a,
                                             const bs_tables *tab,
                                             bs_span check);
 
-/* Render a whole block as Datalog source: facts, then rules, then checks.
- *
- * `block` is the serialized Block message, which is what bs_signed_block
- * carries. Returns BS_ERR_UNSUPPORTED for a block-level scope: no sample in
- * the specification carries one, so its printed form cannot be confirmed, and
- * guessing would produce output that disagrees with every other reader. */
+/* Render the block scope, facts, rules and checks as Datalog source. */
 BS_API BS_MUST_USE bs_status bs_block_print(bs_writer *w, bs_arena *a,
                                             const bs_tables *tab,
                                             bs_span block);
@@ -385,8 +375,7 @@ BS_API BS_MUST_USE bs_status bs_token_verify(const bs_token *t,
  *   - Comparing two facts is comparing two runs of a pool, which is what the
  *     fixpoint loop does more than anything else.
  *   - An index is stable when a pool is refilled; a pointer is not.
- *   - There is nothing to free, which is the whole arena story, and nothing
- *     that can dangle.
+ *   - Reset invalidates all pools together. Input spans remain borrowed.
  *
  * The cost is that reading this code means holding "index into which pool?"
  * in your head. The pools are named for what they hold, and every index field
@@ -562,15 +551,8 @@ typedef struct bs_extern {
   void *ctx;
 } bs_extern;
 
-/* The pools.
- *
- * Sized once from the caller's arena and never grown: the counting pass that
- * fills each capacity runs before anything is allocated, which is what lets
- * the arena stay a bump allocator with no growth strategy anywhere.
- *
- * Every `*_count` is how much is used; every `*_cap` is how much was
- * reserved. Running out is BS_ERR_NOMEM, and it is the caller's arena that
- * ran out, not the library's. */
+/* bs_limits sets each pool capacity at initialization. A pool can report
+ * BS_ERR_NOMEM even when the arena has room left. */
 typedef struct bs_world {
   bs_term *terms;
   size_t term_count;
@@ -609,7 +591,7 @@ typedef struct bs_world {
   size_t policy_cap;
 
   const bs_tables *tables; /* symbols and public keys, borrowed */
-  size_t steps;            /* join candidates left before BS_ERR_LIMIT */
+  size_t steps;            /* remaining evaluation work units */
   /* External calls the host registered, borrowed. Empty by default: an
    * `extern::` in a token then fails the expression rather than resolving to
    * something this library made up. */
@@ -675,21 +657,8 @@ typedef struct bs_limits {
   size_t max_policies;
   size_t
       max_iterations; /* fixpoint rounds, per the specification's run limits */
-  /* Candidate facts the join may examine across a whole evaluation.
-   *
-   * `max_iterations` bounds how many times the fixpoint goes round; it says
-   * nothing about the work inside one round. Matching a body of N predicates
-   * against F facts is F^N candidates, and both N and F are chosen by whoever
-   * wrote the token -- so a single appended rule can buy an evaluation that
-   * terminates in theory and never in practice. The specification's own
-   * answer is `maxTime`, which needs a clock this library does not link, so
-   * the bound is on work instead: it is deterministic, which a time bound is
-   * not, and it is the same on every machine.
-   *
-   * The default is ten million, which is a fraction of a second and well
-   * above anything the specification's own samples need. Raise it if your
-   * authorizer legitimately joins large fact sets; lowering it is the knob
-   * for a caller that would rather refuse an expensive token than serve it. */
+  /* Work budget for joins, expressions, comparisons and regex matching.
+   * Zero selects the default. This does not bound wall time or host code. */
   size_t max_steps;
 } bs_limits;
 
@@ -698,9 +667,8 @@ typedef struct bs_limits {
  * bs_arena_peak() against your own traffic. */
 BS_API BS_MUST_USE bs_limits bs_limits_default(void);
 
-/* Reserve the pools from the arena. Everything the evaluator will need is
- * allocated here and never grown, so an arena that survives this call is an
- * arena that cannot run out later. */
+/* Reserve fixed-capacity pools. Later steps still need arena space for
+ * temporary work and diagnostics. The world borrows tab. */
 BS_API BS_MUST_USE bs_status bs_world_init(bs_world *w, bs_arena *a,
                                            const bs_tables *tab,
                                            size_t block_count,
@@ -753,20 +721,6 @@ BS_API BS_MUST_USE bs_status bs_expr_evaluate(bs_world *w, bs_symtab *syms,
  * Evaluation
  * ------------------------------------------------------------------------ */
 
-/* Run every rule to a fixpoint, appending what they derive.
- *
- * Bounded by iterations rather than by time, as the specification's own run
- * limits are: a token cannot buy itself an unbounded evaluation, and reaching
- * the bound is BS_ERR_LIMIT rather than a hang. Pass 0 for the default. */
-/* Parse Datalog source into the world.
- *
- * `block` is which block the statements belong to, or BS_MAX_BLOCKS for the
- * authorizer, which sits outside the chain: it trusts the authority and
- * itself, and its facts carry BS_ORIGIN_AUTHORIZER.
- *
- * `token` and `tables` are needed only to resolve a `trusting ed25519/...`
- * annotation to the blocks that key signed; both may be NULL when the source
- * names no public key. */
 /* Register the external calls a token may reach. The array is borrowed and
  * must outlive the world. Names are interned with bs_symtab_intern, so
  * register after the symbol table exists and before evaluating. */
@@ -774,6 +728,9 @@ BS_API BS_MUST_USE bs_status bs_world_set_externs(bs_world *w,
                                                   const bs_extern *externs,
                                                   size_t count);
 
+/* Parse borrowed Datalog source into a block or the authorizer (BS_MAX_BLOCKS).
+ * Keep the source alive through evaluation and diagnostic rendering. Supply
+ * token and tab to resolve public key scopes. */
 BS_API BS_MUST_USE bs_status bs_world_parse(bs_world *w, bs_symtab *syms,
                                             bs_arena *a, bs_span source,
                                             size_t block, const bs_token *token,
@@ -810,7 +767,7 @@ typedef struct bs_verdict {
  * the policy will authorize a token whose checks all failed.
  *
  * The verdict's `failed` array is allocated from `a` and lives as long as the
- * arena does. */
+ * arena does. Its source spans also borrow the token or policy text. */
 BS_API BS_MUST_USE bs_status bs_authorize(bs_world *w, bs_symtab *syms,
                                           bs_arena *a, size_t max_iterations,
                                           bs_verdict *out);
@@ -820,5 +777,6 @@ BS_API BS_MUST_USE bs_status bs_failed_check_print(bs_writer *wr, bs_arena *a,
                                                    const bs_tables *tab,
                                                    const bs_failed_check *f);
 
+/* Derive facts up to the iteration limit. Zero selects the default. */
 BS_API BS_MUST_USE bs_status bs_world_run(bs_world *w, bs_symtab *syms,
                                           bs_arena *a, size_t max_iterations);

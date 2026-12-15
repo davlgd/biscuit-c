@@ -204,6 +204,7 @@ static bs_status bs_re_tokenise(bs_regex *re, bs_span p, bs_re_tok *out,
   size_t i = 0;
   size_t n = 0;
   int prev_atom = 0; /* whether a concatenation may precede the next token */
+  int prev_quantifier = 0; /* the previous token was `*`, `+` or `?` */
 
   while (i < p.n) {
     uint8_t c = p.p[i];
@@ -224,20 +225,38 @@ static bs_status bs_re_tokenise(bs_regex *re, bs_span p, bs_re_tok *out,
       t.kind = (uint8_t)BS_RE_T_RPAREN;
       i++;
       prev_atom = 1;
+      prev_quantifier = 0;
       goto emit;
     case (uint8_t)'|':
       t.kind = (uint8_t)BS_RE_T_ALT;
       i++;
       prev_atom = 0;
+      prev_quantifier = 0;
       goto emit;
     case (uint8_t)'*':
     case (uint8_t)'+':
     case (uint8_t)'?':
+      /* A quantifier with nothing to repeat is a syntax error, not a literal.
+       *
+       * And a `?` directly after another quantifier is the lazy marker, which
+       * changes which match an engine prefers and not whether one exists --
+       * so for a yes/no test it is absorbed. Treating it as a second
+       * quantifier instead made `X+?` compile to `(X+)?`, which matches the
+       * empty string: a pattern demanding at least one repetition would then
+       * match every subject, because the search is unanchored. Any other
+       * doubled quantifier is refused rather than guessed at. */
+      if (!prev_atom || prev_quantifier) {
+        return BS_ERR_MALFORMED;
+      }
       t.kind = (c == (uint8_t)'*')   ? (uint8_t)BS_RE_T_STAR
                : (c == (uint8_t)'+') ? (uint8_t)BS_RE_T_PLUS
                                      : (uint8_t)BS_RE_T_OPT;
       i++;
+      if (i < p.n && p.p[i] == (uint8_t)'?') {
+        i++; /* A single lazy suffix belongs to this quantifier. */
+      }
       prev_atom = 1;
+      prev_quantifier = 1;
       goto emit;
     case (uint8_t)'{':
       /* Repetition counts are not implemented. Refused, so a pattern using
@@ -310,6 +329,7 @@ static bs_status bs_re_tokenise(bs_regex *re, bs_span p, bs_re_tok *out,
       n++;
     }
     prev_atom = (t.kind != (uint8_t)BS_RE_T_LPAREN);
+    prev_quantifier = 0;
 
   emit:
     if (n >= (size_t)BS_RE_MAX_TOKENS) {
@@ -636,7 +656,13 @@ static void bs_re_add(bs_regex *re, uint32_t pc, uint32_t *list, size_t *n,
  * Unanchored, like the reference: a new thread starts at every position, all
  * of them advanced together. One pass, no backtracking, and the work is
  * bounded by pattern length times input length however hostile either is. */
-static bs_status bs_re_search(bs_regex *re, bs_span text, int *out) {
+/* The simulation is linear in the subject, but its constant is the program
+ * size -- and a token chooses both. One `.matches()` costing one step made
+ * the work budget say nothing at all about regex evaluation, which is the
+ * fifth attacker-scaled loop in the library and the one whose whole design
+ * rationale is that it cannot be made to blow up. Linear is not free. */
+static bs_status bs_re_search(bs_world *w, bs_regex *re, bs_span text,
+                              int *out) {
   uint32_t *cur = re->cur;
   uint32_t *next = re->next;
   uint8_t *seen = re->seen;
@@ -665,6 +691,13 @@ static bs_status bs_re_search(bs_regex *re, bs_span text, int *out) {
   for (pos = 0; pos < text.n; pos++) {
     uint8_t c = text.p[pos];
     size_t j;
+
+    /* One step per instruction the position costs: the thread lists are
+     * bounded by the program, so this is the real work. */
+    bs_spend(w, re->count);
+    if (bs_exhausted(w)) {
+      return BS_ERR_LIMIT;
+    }
 
     nnext = 0;
     for (k = 0; k < re->count; k++) {
@@ -722,8 +755,9 @@ static bs_status bs_re_search(bs_regex *re, bs_span text, int *out) {
  * recompiles its pattern a thousand times, which is the honest trade for now:
  * a cache is state, and state that outlives one expression is the thing this
  * design has been avoiding everywhere else. */
-static bs_status bs_re_match(const bs_symtab *syms, bs_arena *arena,
-                             bs_term subject, bs_term pattern, int *out) {
+static bs_status bs_re_match(bs_world *w, const bs_symtab *syms,
+                             bs_arena *arena, bs_term subject, bs_term pattern,
+                             int *out) {
   bs_span text;
   bs_span pat;
   bs_regex *re;
@@ -741,5 +775,5 @@ static bs_status bs_re_match(const bs_symtab *syms, bs_arena *arena,
   if (st != BS_OK) {
     return st;
   }
-  return bs_re_search(re, text, out);
+  return bs_re_search(w, re, text, out);
 }

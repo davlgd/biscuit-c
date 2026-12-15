@@ -1,115 +1,38 @@
-# Conformance harness
+# Biscuit conformance
 
-The Biscuit specification ships 38 sample tokens with the authorization result
-a correct implementation must produce. `run.py` drives that suite through a
-**shim** — a small program in any language that speaks the protocol below.
+The [runner](./run.py) feeds binary tokens and authorizer programs to the [C adapter](./shim.c). One token may have several validations. A correct rejection counts as a matching outcome.
 
-The runner is implementation-agnostic on purpose. Writing a shim for another
-Biscuit library is an afternoon's work, and it is the only honest way to
-compare implementations: same input, same expected output, same score.
+| Corpus | Tokens in scope | Expected outcomes in scope | Explicit ECDSA rejections |
+| --- | --- | --- | --- |
+| [Pinned specification](../../vendor/biscuit-spec) | 36 of 38 | 48 of 50 | 2 P-256 |
+| [biscuit-auth 7.0.0](https://crates.io/crates/biscuit-auth/7.0.0) | 37 of 41 | 50 of 54 | 2 P-256 and 2 P-384 |
 
-```sh
-make conformance                              # score biscuits.h
-tests/conformance/run.py --shim ./other_shim  # score anything else
+These are expected counts. Run the [checks](../../CONTRIBUTING.md#check-your-change) for the actual score. The two suites overlap. Version 7.0.0 identifies the Rust package. Its Datalog block versions still range from 3 to 6.
+
+## Inputs and comparison
+
+The Makefile checks the published crate's SHA-256 before extracting its samples. The runner accepts the original JSON and the tagged `type` and `value` format. Supply `--samples` with a directory containing the manifest and token files to select another corpus.
+
+The Ed25519 profile requires all five tiers. It requires an explicit unsupported result for the ECDSA samples. Without `--ed25519-only`, the runner compares all algorithms normally.
+
+| Tier | Comparison |
+| --- | --- |
+| `decode` | Expected parsing outcome, including reference visibility after successful verification |
+| `revocation_ids` | Recorded identifiers in block order |
+| `signatures` | Chain and proof verification |
+| `blocks` | Rendered Datalog with surrounding whitespace stripped |
+| `authorize` | Policy index on success, normalized error and applicable failed checks otherwise |
+
+A missing expected value skips the corresponding comparison. Errors in the adapter itself fail the run. The adapter registers the sample-specific function `extern::test`. The library supplies no such function.
+
+## Adapter protocol
+
+The adapter prints one JSON object per invocation. A normal rejection exits with status zero. To list the supported tiers after building the tests, run the capability probe.
+
+```bash
+./build/conformance_shim --capabilities
 ```
 
-## Why tiers
+For evaluation the runner supplies `--token` with a file path, `--root-key` with the hexadecimal public key and `--authorizer-stdin`. The adapter reads the policy from standard input.
 
-An implementation under construction scores on what it can already do. The
-four tiers run in dependency order:
-
-| Tier | Question |
-|---|---|
-| `decode` | Does the token parse, and does parsing fail exactly when it should? |
-| `revocation_ids` | Are the per-block revocation identifiers byte-identical? |
-| `blocks` | Does the decoded Datalog print back to the expected source? |
-| `authorize` | Is the authorization decision — and the reason for it — correct? |
-
-A shim declares which tiers it supports; the runner skips the rest rather than
-failing them. `decode` and `revocation_ids` between them prove the protobuf
-decoder, the symbol table and the signature chain are right long before the
-Datalog engine exists, which is exactly when that feedback is most useful.
-
-The `blocks` tier deserves a note: `samples.json` records the expected
-pretty-printed Datalog of every block. Decoding a token and printing it back
-is therefore a complete round-trip check on the wire decoder, the symbol table
-and the term model, for free. It is the cheapest high-signal test in the
-suite.
-
-## Protocol
-
-A shim is any executable answering two invocations. It writes one JSON object
-to stdout and exits 0. **A rejected token is a result, not a failure**: exit
-non-zero only when the shim itself malfunctions.
-
-### Capability probe
-
-```
-shim --capabilities
-```
-
-```json
-{"capabilities": ["decode", "revocation_ids", "blocks", "authorize"]}
-```
-
-Declare a tier only once it works. An undeclared tier is skipped; a declared
-one that misbehaves is a failure.
-
-### Evaluation
-
-```
-shim --token FILE --root-key HEX --authorizer-stdin  < authorizer.datalog
-```
-
-The root key is the suite's `root_public_key`, hex-encoded, Ed25519. The
-authorizer's Datalog source arrives on stdin. A shim must read stdin to
-completion even when it ignores it.
-
-```json
-{
-  "decode": "ok",
-  "revocation_ids": ["6a8f90da…", "…"],
-  "blocks": ["right(\"file1\", \"read\");\n", "check if …;\n"],
-  "result": {"ok": false, "kind": "unauthorized",
-             "failed_checks": ["check if resource($0), right($0, \"read\")"]}
-}
-```
-
-Fields belonging to undeclared tiers may be omitted. On a decode failure,
-report `{"decode": {"error": "…"}}` and omit the rest.
-
-### Result vocabulary
-
-`result` is `{"ok": true, "policy": <index of the matching allow policy>}`, or
-`{"ok": false, "kind": "<kind>"}` with one of:
-
-| Kind | Meaning |
-|---|---|
-| `format` | The token is not well-formed: bad protobuf, bad key or signature encoding. |
-| `signature` | Well-formed, but the signature chain does not verify against the root key. |
-| `unauthorized` | Verified, but a check failed or no allow policy matched. Include `failed_checks`. |
-| `invalid_block_rule` | A block contains a rule with unbound variables. |
-| `no_matching_policy` | Every check passed but no policy matched. |
-| `overflow` | An expression overflowed. Per the specification the expression fails; it must not wrap. |
-| `shadowed_variable` | A closure parameter shadows a variable already in scope. |
-| `invalid_type` | An operation was applied to an operand of the wrong type. |
-
-`samples.json` records Rust's error enum. Forcing every implementation to
-reproduce another language's struct shapes would test the wrong thing, so the
-runner normalises both sides to this vocabulary, which is derived from the
-specification. The mapping lives in `canonical_error()` in `run.py` — one
-function, easy to audit and to argue with.
-
-## Scope
-
-The two ECDSA `secp256r1` cases (`test036`, `test037`) are out of scope for
-biscuits.h 1.0 and fail the `decode` tier with an explicit unsupported error
-rather than being silently mis-verified. They still run: a skipped test hides
-a regression, an expected failure does not.
-
-`test035_ffi.bc` calls `extern::test`. External calls are
-implementation-defined -- the specification says what the opcode is, not what
-any particular function means -- so `shim.c` registers that one, exactly as
-the harness that produced the sample did. It belongs to the harness and not to
-the library: a built-in `extern::test` would be `biscuits.h` inventing
-semantics the specification declines to fix.
+On success the result contains `ok` and a policy index. On failure it contains `ok` set to false and an error kind. A decoding failure also reports a decode error. Use `--json` on the runner to save per-case results.

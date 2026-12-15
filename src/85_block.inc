@@ -19,7 +19,7 @@
 
 #define BS_F_BLOCK_SYMBOLS 1U
 #define BS_F_BLOCK_CONTEXT 2U
-#define BS_F_BLOCK_VERSION 3U
+/* The loader checks BS_F_BLOCK_VERSION against the range in 10_config.inc. */
 #define BS_F_BLOCK_FACTS 4U
 #define BS_F_BLOCK_RULES 5U
 #define BS_F_BLOCK_CHECKS 6U
@@ -71,6 +71,10 @@ static int bs_pubkey_eq(const bs_public_key *x, const bs_public_key *y) {
   return x->alg == y->alg && bs_span_eq(x->key, y->key);
 }
 
+/* Defined after the expression and rule field numbers. */
+static bs_status bs_block_references(bs_span block, size_t symbols,
+                                     size_t keys);
+
 /* Collect the symbol and public-key tables from a run of blocks.
  *
  * `skip_external` reproduces the rule in the specification's reference
@@ -95,10 +99,7 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
    * the point of use would hide that. */
   bs_span *sym_slots = NULL;
 
-  out->symbols.entries = NULL;
-  out->symbols.count = 0;
-  out->public_keys = NULL;
-  out->public_key_count = 0;
+  bs_public_key *key_slots = NULL;
 
   for (block = 0; block < block_count; block++) {
     size_t n;
@@ -130,9 +131,9 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
     }
   }
   if (total_keys != 0U) {
-    out->public_keys = (bs_public_key *)bs_arena_array(
+    key_slots = (bs_public_key *)bs_arena_array(
         a, total_keys, sizeof(bs_public_key), BS_ALIGN_MAX);
-    if (out->public_keys == NULL) {
+    if (key_slots == NULL) {
       return BS_ERR_NOMEM;
     }
   }
@@ -169,19 +170,27 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
         if (st != BS_OK) {
           return st;
         }
-        for (seen = 0; seen < key_at && out->public_keys != NULL; seen++) {
-          if (bs_pubkey_eq(&out->public_keys[seen], &key)) {
+        for (seen = 0; seen < key_at && key_slots != NULL; seen++) {
+          if (bs_pubkey_eq(&key_slots[seen], &key)) {
             duplicate = 1;
             break;
           }
         }
         if (!duplicate) {
-          if (out->public_keys == NULL || key_at >= total_keys) {
+          if (key_slots == NULL || key_at >= total_keys) {
             return BS_ERR_MALFORMED;
           }
-          out->public_keys[key_at] = key;
+          key_slots[key_at] = key;
           key_at++;
         }
+      }
+    }
+    /* A later block cannot supply a missing symbol or scope key. Collect
+     * the entire current block first, regardless of protobuf field order. */
+    {
+      bs_status st = bs_block_references(blocks[block].block, sym_at, key_at);
+      if (st != BS_OK) {
+        return st;
       }
     }
   }
@@ -190,6 +199,7 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
   BS_ASSERT(key_at <= total_keys); /* duplicates were folded away */
   out->symbols.entries = sym_slots;
   out->symbols.count = total_symbols;
+  out->public_keys = key_slots;
   /* key_at, not total_keys: the count is of distinct keys actually written,
    * and duplicates were folded away. Publishing the pre-deduplication figure
    * would make scope indices in the gap resolve to zeroed entries and render
@@ -220,13 +230,13 @@ BS_API bs_status bs_tables_build(bs_arena *a, const bs_token *t,
  * it is the reason this function exists. */
 BS_API bs_status bs_tables_build_block(bs_arena *a, bs_span block,
                                        bs_tables *out) {
-  bs_signed_block one;
+  bs_signed_block one[1];
   if (a == NULL || out == NULL) {
     return BS_ERR_ARGUMENT;
   }
-  memset(&one, 0, sizeof one);
-  one.block = block;
-  return bs_tables_collect(a, &one, 1U, 0, out);
+  memset(one, 0, sizeof one);
+  one[0].block = block;
+  return bs_tables_collect(a, one, sizeof one / sizeof one[0], 0, out);
 }
 
 /* ---------------------------------------------------------------------------
@@ -244,6 +254,9 @@ static bs_status bs_print_public_key(bs_writer *w, const bs_public_key *k) {
     break;
   case BS_ALG_SECP256R1:
     BS_PUT_LIT(w, "secp256r1/");
+    break;
+  case BS_ALG_SECP384R1:
+    BS_PUT_LIT(w, "secp384r1/");
     break;
   default:
     return BS_ERR_MALFORMED;

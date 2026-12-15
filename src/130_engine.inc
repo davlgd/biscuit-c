@@ -139,6 +139,52 @@ static bs_status bs_head_instantiate(bs_world *w, const bs_rule *r,
   return BS_OK;
 }
 
+/* A set is a set.
+ *
+ * "A _set_ is a deduplicated list of terms of the same type. It cannot contain
+ * variables or other sets." The wire format cannot express that constraint, so
+ * nothing stops a block from encoding {1, 1} or {1, "a"} or a set of sets --
+ * and a restriction written over a set is then defeated by spelling the set
+ * differently. `{1,1}.length()` answering 2 is the mild version; a check
+ * comparing two sets for equality that disagrees with the reference on which
+ * sets are equal is the sharp one.
+ *
+ * Checked once over the whole world rather than at each load site, so the
+ * text parser and the wire loader are held to it identically. */
+static bs_status bs_world_check_sets(bs_world *w) {
+  size_t i;
+
+  for (i = 0; i < w->term_count; i++) {
+    bs_term set = w->terms[i];
+    uint32_t a;
+
+    if (set.kind != (uint8_t)BS_T_SET) {
+      continue;
+    }
+    for (a = 0; a < set.as.list.count; a++) {
+      bs_term x = w->terms[set.as.list.at + a];
+      uint32_t b;
+
+      if (x.kind == (uint8_t)BS_T_VARIABLE || x.kind == (uint8_t)BS_T_SET) {
+        return BS_ERR_MALFORMED;
+      }
+      if (x.kind != w->terms[set.as.list.at].kind) {
+        return BS_ERR_MALFORMED; /* not all of one type */
+      }
+      for (b = a + 1U; b < set.as.list.count; b++) {
+        bs_spend(w, 1U);
+        if (bs_exhausted(w)) {
+          return BS_ERR_LIMIT;
+        }
+        if (bs_term_eq(w, x, w->terms[set.as.list.at + b])) {
+          return BS_ERR_MALFORMED; /* not deduplicated */
+        }
+      }
+    }
+  }
+  return BS_OK;
+}
+
 /* The origin bit a rule's own block stands for. The authorizer has a bit
  * reserved rather than a position, so its index is never shifted. */
 static bs_origin bs_rule_origin(const bs_rule *r) {
@@ -419,6 +465,12 @@ BS_API bs_status bs_world_run(bs_world *w, bs_symtab *syms, bs_arena *a,
   sv = bs_solver_new(a);
   if (sv == NULL) {
     return BS_ERR_NOMEM;
+  }
+  {
+    bs_status st = bs_world_check_sets(w);
+    if (st != BS_OK) {
+      return st;
+    }
   }
   return bs_world_run_with(w, syms, a, max_iterations, sv);
 }

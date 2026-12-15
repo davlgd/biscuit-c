@@ -362,6 +362,20 @@ static void test_token_rejects_unknown_algorithms(void) {
   put_proof(&w, BS_F_PROOF_NEXT_SECRET);
   CHECK(parse(&w) == BS_ERR_MALFORMED);
 
+  /* biscuit-auth 7 assigns algorithm 2 to compressed P-384 keys. */
+  w.n = 0;
+  put_signed_block_prefixed(&w, BS_F_BISCUIT_AUTHORITY, 64U, 2U, 49U, 0x03U);
+  put_proof(&w, BS_F_PROOF_NEXT_SECRET);
+  CHECK(parse(&w) == BS_ERR_UNSUPPORTED);
+  w.n = 0;
+  put_signed_block_prefixed(&w, BS_F_BISCUIT_AUTHORITY, 64U, 2U, 33U, 0x02U);
+  put_proof(&w, BS_F_PROOF_NEXT_SECRET);
+  CHECK(parse(&w) == BS_ERR_MALFORMED);
+  w.n = 0;
+  put_signed_block_prefixed(&w, BS_F_BISCUIT_AUTHORITY, 64U, 2U, 49U, 0x04U);
+  put_proof(&w, BS_F_PROOF_NEXT_SECRET);
+  CHECK(parse(&w) == BS_ERR_MALFORMED);
+
   /* An algorithm nobody has defined is malformed, not unsupported. */
   w.n = 0;
   put_signed_block(&w, BS_F_BISCUIT_AUTHORITY, 64U, 99U, 32U);

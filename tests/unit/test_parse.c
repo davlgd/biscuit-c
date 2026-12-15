@@ -52,6 +52,12 @@ static int reset_world(void) {
 }
 
 /* Parse into a fresh world, as the authorizer would. */
+/* A literal's length, measured rather than counted by hand -- miscounting an
+ * escaped literal is precisely the confusion these tests are about. */
+static bs_span span_of(const char *lit) {
+  return bs_span_make(lit, strlen(lit));
+}
+
 static bs_status parse(const char *src) {
   if (!reset_world()) {
     return BS_ERR_NOMEM;
@@ -62,13 +68,15 @@ static bs_status parse(const char *src) {
 
 /* Parse one expression, as a check's only condition, and evaluate it. */
 static int truth(const char *expr) {
-  char buf[512];
+  char buf[512] = "check if ";
   int value = 0;
   const bs_rule *q;
 
-  buf[0] = '\0';
-  strncat(buf, "check if ", sizeof buf - 1U);
-  strncat(buf, expr, sizeof buf - strlen(buf) - 1U);
+  const size_t prefix = sizeof "check if " - 1U;
+  if (strlen(expr) >= sizeof buf - prefix) {
+    return -2;
+  }
+  memcpy(buf + prefix, expr, strlen(expr) + 1U);
   if (parse(buf) != BS_OK) {
     return -2;
   }
@@ -159,8 +167,49 @@ static void test_closures(void) {
   TRUE_EXPR("[1, 2].all($p -> $p > 0 && $p < 3)");
 }
 
+/* The specification makes `\"` the mandatory and only way to write a quote
+ * inside a string. Interning the two source bytes instead makes the literal
+ * name a different string than the one it denotes -- and since a token's
+ * symbol table is attacker-chosen, a block could then satisfy a policy that
+ * names a string it does not contain. */
+static void test_string_escapes(void) {
+  uint64_t direct = 0;
+
+  REQUIRE(reset_world());
+  REQUIRE(bs_symtab_intern(&SYMS, bs_span_make("a\"b", 3U), &direct) == BS_OK);
+  REQUIRE(bs_world_parse(&W, &SYMS, &A, span_of("f(\"a\\\"b\");"), 0U, NULL,
+                         NULL) == BS_OK);
+  CHECK(W.terms[W.facts[0].pred.at].as.sym == direct);
+
+  /* A backslash before anything else is a literal backslash: the grammar
+   * defines one escape and this dialect must not invent more. */
+  REQUIRE(reset_world());
+  REQUIRE(bs_symtab_intern(&SYMS, bs_span_make("a\\tb", 4U), &direct) == BS_OK);
+  REQUIRE(bs_world_parse(&W, &SYMS, &A, span_of("f(\"a\\tb\");"), 0U, NULL,
+                         NULL) == BS_OK);
+  CHECK(W.terms[W.facts[0].pred.at].as.sym == direct);
+
+  TRUE_EXPR("\"a\\\"b\".length() === 3");
+  TRUE_EXPR("\"\\\"\".length() === 1");
+  TRUE_EXPR("\"a\\\"b\" === \"a\\\"b\"");
+  TRUE_EXPR("\"a\\\"b\" !== \"ab\"");
+}
+
 static void test_literals(void) {
   TRUE_EXPR("\"file.txt\".matches(\"^file[.]txt$\")");
+  /* A lazy quantifier changes which match an engine prefers, not whether one
+   * exists. Reading `+?` as a second quantifier applied to the whole made
+   * `X+?` mean `(X+)?`, which matches the empty string -- so a pattern
+   * demanding at least one repetition matched every subject. */
+  FALSE_EXPR("\"\".matches(\"^a+?$\")");
+  TRUE_EXPR("\"a\".matches(\"^a+?$\")");
+  FALSE_EXPR("\"zzz\".matches(\"a+?\")");
+  TRUE_EXPR("\"aab\".matches(\"a+?b\")");
+  /* A doubled quantifier, and one with nothing to repeat, are refused rather
+   * than read as something. */
+  CHECK(truth("\"x\".matches(\"a++\")") < 0);
+  CHECK(truth("\"x\".matches(\"a**\")") < 0);
+  CHECK(truth("\"x\".matches(\"*a\")") < 0);
   TRUE_EXPR("2020-12-21T09:23:12Z < 2021-01-01T00:00:00Z");
   /* A date that does not exist is refused rather than normalised into a
    * different instant: the 31st of February would otherwise be the 2nd of
@@ -249,6 +298,7 @@ static void test_body_may_open_with_an_expression(void) {
 }
 
 static void test_trust_annotations(void) {
+  CHECK(parse("check if a($x) trusting secp384r1/02") == BS_ERR_UNSUPPORTED);
   REQUIRE(parse("check if a($x) trusting authority") == BS_OK);
   CHECK(W.rules[0].trust == (BS_ORIGIN_AUTHORIZER | BS_ORIGIN_ONE(0U)));
 
@@ -367,6 +417,7 @@ int main(void) {
   test_negation();
   test_methods();
   test_closures();
+  test_string_escapes();
   test_literals();
   test_containers();
   test_negative_literals_in_arguments();

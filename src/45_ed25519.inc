@@ -14,15 +14,17 @@
  *
  * Writing new curve arithmetic for a project whose selling point is that it
  * can be audited would be a strange way to spend the trust. This is a
- * reviewed implementation, used as-is.
+ * reviewed implementation with the changes listed below.
  *
- * Two changes were made, both mechanical and both necessary for a header:
+ * Local changes:
  *
  *   1. Every symbol is prefixed bs_na_ and made static. Upstream declares
  *      file-scope identifiers named A, D, I, K, L, M, R, S, X, Y, Z, u8 and
  *      gf; in a header that a consumer includes, those are a collision
  *      waiting to happen.
  *   2. The `sv` and `FOR` macros are expanded or renamed, for the same reason.
+ *   3. Scale signed carries by multiplication. Left-shifting a negative
+ *      carry is undefined in C99, including in otherwise valid signatures.
  *
  * The extraction is checked against the RFC 8032 test vectors in
  * tests/unit/test_crypto.c, including rejection cases. If a rename had broken
@@ -33,9 +35,7 @@
  * Upstream's crypto_sign_open requires the caller to hand it one buffer
  * holding signature followed by message, and copies the message out again --
  * two allocations proportional to the input, in a library whose first
- * invariant is that it never allocates. The arithmetic it calls is unchanged;
- * only the order of the calls and the shape of the buffers differ, and the
- * RFC 8032 vectors check the result.
+ * invariant is that it never allocates. The RFC 8032 vectors check the result.
  *
  * This code is held to upstream's style, not to this project's: reformatting
  * vendored cryptography to look tidier is how bugs get introduced. It is
@@ -128,7 +128,7 @@ static void bs_na_car25519(bs_na_gf o)
     o[i]+=(1LL<<16);
     c=o[i]>>16;
     o[(i+1)*(i<15)]+=c-1+37*(c-1)*(i==15);
-    o[i]-=c<<16;
+    o[i]-=c*65536LL;
   }
 }
 
@@ -399,7 +399,7 @@ static void bs_na_modL(bs_na_u8 *r,bs_na_i64 x[64])
     for (j = i - 32;j < i - 12;++j) {
       x[j] += carry - 16 * x[i] * bs_na_L[j - (i - 32)];
       carry = (x[j] + 128) >> 8;
-      x[j] -= carry << 8;
+      x[j] -= carry * 256LL;
     }
     x[j] += carry;
     x[i] = 0;

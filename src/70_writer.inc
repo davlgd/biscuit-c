@@ -121,25 +121,37 @@ static void bs_put_hex(bs_writer *w, bs_span s) {
   }
 }
 
-/* A Datalog string literal.
- *
- * The content is emitted verbatim between quotes, with no escaping at all.
- * That is not an oversight and not a shortcut: it is what the reference
- * implementation does, and the specification's own samples encode the result.
- * test021_parsing carries a literal tab byte inside a string and expects that
- * byte back, so a printer that escaped it would fail the round trip that the
- * conformance suite exists to check.
- *
- * The consequence is worth stating plainly: a string containing a double
- * quote renders as source that cannot be parsed back. That hazard lives in
- * the specification's text format rather than here, and matching it is the
- * only way to agree with every other implementation. Anything else would be
- * a private dialect.
- *
- * UTF-8 passes through byte for byte for the same reason. */
+/* Escape double quotes. Preserve other bytes, including literal tabs. */
 static void bs_put_string(bs_writer *w, bs_span s) {
+  size_t i;
+  size_t run = 0;
+
   bs_put_byte(w, (uint8_t)'"');
-  bs_put_span(w, s);
+  for (i = 0; i < s.n; i++) {
+    uint8_t c = 0;
+    if (!bs_span_at(s, i, &c)) {
+      break;
+    }
+    if (c != (uint8_t)'"') {
+      run++;
+      continue;
+    }
+    {
+      bs_span chunk = bs_span_make(NULL, 0);
+      if (run > 0U && bs_span_slice(s, i - run, run, &chunk)) {
+        bs_put_span(w, chunk);
+      }
+    }
+    run = 0;
+    bs_put_byte(w, (uint8_t)'\\');
+    bs_put_byte(w, (uint8_t)'"');
+  }
+  {
+    bs_span chunk = bs_span_make(NULL, 0);
+    if (run > 0U && bs_span_slice(s, s.n - run, run, &chunk)) {
+      bs_put_span(w, chunk);
+    }
+  }
   bs_put_byte(w, (uint8_t)'"');
 }
 

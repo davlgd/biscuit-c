@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - run: make test
+      - run: make test conformance-v7 example
         env:
           CC: ${{ matrix.cc }}
 
@@ -57,7 +57,7 @@ jobs:
         with:
           submodules: recursive
       - name: AddressSanitizer + UndefinedBehaviorSanitizer
-        run: make asan
+        run: make asan conformance-asan
         env:
           CC: clang
 
