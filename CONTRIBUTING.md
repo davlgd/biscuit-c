@@ -58,7 +58,9 @@ make analyze
 make fuzz-smoke FUZZ_SECONDS=45
 ```
 
-Linux also runs `make msan`. [CodeQL](./.github/workflows/codeql.yml) runs on public repositories. See the [fuzz targets](./fuzz/README.md) and [memory review checklist](./docs/SAFETY.md#review-checklist) for their limits.
+Linux also runs `make msan`. A separate [CodeQL workflow](./.github/workflows/codeql.yml) is configured for public repositories. Check its status independently. See the [fuzz targets](./fuzz/README.md) and [memory review checklist](./docs/SAFETY.md#review-checklist) for their limits.
+
+The [qualification report](./docs/QUALIFICATION.md) lists the optional provider, constrained memory and execution checks. Run `make differential` with the [provider prerequisites](./providers/README.md) to compare the four C profiles against the locked Rust reference.
 
 ## Commit messages
 

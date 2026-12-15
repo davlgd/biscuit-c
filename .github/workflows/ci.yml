@@ -67,8 +67,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - run: make provider-reference CC=gcc
-      - run: make provider-reference CC=clang EC_CFLAGS='$(CFLAGS_ASAN) -O1'
+      - name: Compare live Rust and C profiles
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "### Reference comparison for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          gcc --version
+          rustc --version
+          make differential CC=gcc | tee build-reference.log
+          grep -E 'DIFFERENTIAL|REFERENCE|arena peak|^# conformance:' build-reference.log >> "$GITHUB_STEP_SUMMARY"
+      - run: make differential CC=clang EC_CFLAGS='$(CFLAGS_ASAN) -O1' PROFILE_CFLAGS='$(CFLAGS_ASAN) -O1'
 
   sanitizers:
     strategy:
@@ -178,4 +186,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - run: make size | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record the distributed header
+        shell: bash
+        run: |
+          set -eo pipefail
+          echo "### Header at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum biscuits.h | tee -a "$GITHUB_STEP_SUMMARY"
+          make size | tee -a "$GITHUB_STEP_SUMMARY"

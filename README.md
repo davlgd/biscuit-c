@@ -55,6 +55,7 @@ The lower-level `bs_authorize` evaluates an already prepared world. Its separate
 
 - [Public API and lifetime contracts](./src/20_api.inc)
 - [Memory sizing, error handling and portability](./docs/SAFETY.md)
+- [Builds, test coverage and remaining limits](./docs/QUALIFICATION.md)
 - [Test results and compatibility with biscuit-auth 7.0.0](./tests/conformance/README.md)
 
 ## Size
