@@ -30,7 +30,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
   }
 
-  /* Decoding is a function: the same text gives the same bytes. */
+  /* Decoding the same text again must give the same length. */
   {
     bs_arena *b = fuzz_arena();
     bs_span again;

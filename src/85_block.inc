@@ -230,13 +230,13 @@ BS_API bs_status bs_tables_build(bs_arena *a, const bs_token *t,
  * it is the reason this function exists. */
 BS_API bs_status bs_tables_build_block(bs_arena *a, bs_span block,
                                        bs_tables *out) {
-  bs_signed_block one;
+  bs_signed_block one[1];
   if (a == NULL || out == NULL) {
     return BS_ERR_ARGUMENT;
   }
-  memset(&one, 0, sizeof one);
-  one.block = block;
-  return bs_tables_collect(a, &one, 1U, 0, out);
+  memset(one, 0, sizeof one);
+  one[0].block = block;
+  return bs_tables_collect(a, one, sizeof one / sizeof one[0], 0, out);
 }
 
 /* ---------------------------------------------------------------------------
