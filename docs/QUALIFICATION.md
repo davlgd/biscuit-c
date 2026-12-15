@@ -1,5 +1,17 @@
 # Experimental qualification report
 
+## 0.9.0 ESP32-C5 qualification
+
+The [0.9.0 milestone](https://github.com/davlgd/biscuits.h/milestone/9) tracks the [physical measurement protocol](../examples/esp32c5/README.md). The candidate header has SHA-256 `f550a0a5444f7c35aa482bebad9130856b8031a96aebb77a6e1d275d5df35abc`. All three images use the tiny profile. They link the same Wi-Fi and UDP workload, even during the offline phase.
+
+| ESP-IDF 6.1.1, ESP32-C5 | Application binary, bytes |
+| --- | ---: |
+| Default | 864,816 |
+| ref10 full | 909,904 |
+| ref10 compact | 880,320 |
+
+The sizes are local application binary file lengths. They exclude the bootloader and partition table. The previous minimal application used a different workload and configuration. Physical timings and memory readings remain pending.
+
 ## 0.8.0 standalone ref10
 
 The [0.8.0 milestone](https://github.com/davlgd/biscuits.h/milestone/8) adds four opt-in [build configurations](./MIGRATION.md#upgrade-from-070-to-080). The generated header has SHA-256 `e142e9fa8cec974ee46d7df0dd1edc2dbd2e5016dbad43c3a7a2b58499d1cef2`. It grew from 370,874 to 619,851 bytes because it contains both representations and their tables. Only the selected implementation is compiled. The default remains TweetNaCl pending on-device qualification and a separate decision about acceptance rules.

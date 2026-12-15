@@ -2,6 +2,10 @@
 
 Version 0.6.0 established the application API baseline. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) records the exact candidate and review decisions. The project remains experimental. The maintainer will decide when to consider 1.0.
 
+## Upgrade from 0.8.0 to 0.9.0
+
+Replace the header and rebuild all translation units. Only the version constants changed in the distributed header. The [ESP32-C5 harness](../examples/esp32c5/README.md) is a separate example. The default verifier, pool sizes, application API and ref10 switches are unchanged.
+
 ## Upgrade from 0.7.0 to 0.8.0
 
 Replace the header and rebuild all translation units. TweetNaCl remains the default. The application API, pool sizes and algorithm policy are unchanged. To enable the faster standalone implementation, use the same defines throughout your build.
