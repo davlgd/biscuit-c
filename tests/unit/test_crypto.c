@@ -21,7 +21,9 @@
 
 #include "bs_test.h"
 
+#ifdef BS_BUNDLED_CRYPTO
 static uint8_t scratch_a[512];
+#endif
 static uint8_t scratch_b[512];
 
 static size_t unhex(const char *h, uint8_t *out, size_t cap) {
@@ -51,6 +53,7 @@ static size_t unhex(const char *h, uint8_t *out, size_t cap) {
  * SHA-512
  * ----------------------------------------------------------------------- */
 
+#ifdef BS_BUNDLED_CRYPTO
 typedef struct sha_case {
   const char *name;
   size_t len;
@@ -238,6 +241,8 @@ static void test_sha512_streaming_matches_one_shot(void) {
     }
   }
 }
+
+#endif
 
 /* --------------------------------------------------------------------------
  * Ed25519, RFC 8032 section 7.1
@@ -466,8 +471,10 @@ static void test_ed25519_rejects_small_order_keys(void) {
 }
 
 int main(void) {
+#ifdef BS_BUNDLED_CRYPTO
   test_sha512_vectors();
   test_sha512_streaming_matches_one_shot();
+#endif
   test_ed25519_vectors();
   test_ed25519_rejects_bad_shapes();
   test_ed25519_rejects_malleable_signatures();

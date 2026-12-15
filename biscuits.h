@@ -139,7 +139,9 @@ extern "C" {
  *                                     const bs_span *parts, size_t count);
  *
  * Returns BS_OK when `sig` is a valid Ed25519 signature by `pubkey` over the
- * concatenation of `parts`, and BS_ERR_SIGNATURE otherwise. It must reject a
+ * concatenation of the parts. Return BS_ERR_SIGNATURE for a failed check,
+ * BS_ERR_LIMIT for a provider capacity limit and BS_ERR_PROVIDER if the
+ * backend fails. Both primitives must propagate failures. Reject a
  * non-canonical scalar (S >= L) and a small-order public key, as RFC 8032's
  * strict verification and the reference implementation both do: a signature
  * that is malleable is a revocation identifier that is malleable. The parts
@@ -880,6 +882,10 @@ BS_API BS_MUST_USE bs_limits bs_limits_default(void);
 /* Smaller pools for constrained consumers. The caller still sets the byte,
  * block and arena limits. Size these against representative workloads. */
 BS_API BS_MUST_USE bs_limits bs_limits_small(void);
+
+/* Smaller per-request pools. The 32 KiB example also limits parser and regex
+ * scratch space at build time. See docs/SAFETY.md for the tested settings. */
+BS_API BS_MUST_USE bs_limits bs_limits_tiny(void);
 
 /* Reserve fixed-capacity pools. Later steps still need arena space for
  * temporary work and diagnostics. The world borrows tab. */
@@ -5249,6 +5255,20 @@ BS_API bs_limits bs_limits_small(void) {
   l.max_facts = 64U;
   l.max_rules = 64U;
   l.max_checks = 64U;
+  l.max_policies = 8U;
+  return l;
+}
+
+BS_API bs_limits bs_limits_tiny(void) {
+  bs_limits l = bs_limits_default();
+  l.max_terms = 224U;
+  l.max_ops = 152U;
+  l.max_exprs = 48U;
+  l.max_preds = 32U;
+  l.max_syms = 16U;
+  l.max_facts = 32U;
+  l.max_rules = 44U;
+  l.max_checks = 44U;
   l.max_policies = 8U;
   return l;
 }

@@ -19,7 +19,7 @@ make
 
 The default target builds the header and runs the unit, conformance, portable arithmetic, external crypto and invariant checks.
 
-For optional ECDSA checks, follow the [provider build and reference tests](./providers/README.md).
+Run `make tiny` to check the reduced profile. See the [provider tests](./providers/README.md) for optional libsodium and OpenSSL builds.
 
 See [memory measurements](./docs/SAFETY.md#measured-profiles) for the profile comparison and the Linux 32-bit and Wasmtime execution checks.
 

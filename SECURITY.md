@@ -26,7 +26,7 @@ If your deployment excludes Ed25519, omit its bit from the global mask and use t
 
 The extraction prefixes symbols, adjusts macros and scales signed carries by multiplication. The [verification code](./src/46_verify.inc) streams SHA-512 input and assembles the verification equation. The [chain verifier](./src/47_chain.inc) also checks the final proof.
 
-`BISCUITS_NO_BUNDLED_CRYPTO` lets the host provide the two [Ed25519 primitives](./src/10_config.inc). The external build test checks compilation and linkage. Qualify each real provider separately.
+`BISCUITS_NO_BUNDLED_CRYPTO` lets the host provide the two [Ed25519 primitives](./src/10_config.inc). The external build test checks compilation and linkage. The [optional libsodium adapter](./providers/README.md#ed25519-with-libsodium) checks one bounded signed message at a time. Qualify the exact version, build options and resource limits of any external provider you deploy.
 
 ## Evidence and limits
 

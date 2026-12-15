@@ -90,7 +90,9 @@
  *                                     const bs_span *parts, size_t count);
  *
  * Returns BS_OK when `sig` is a valid Ed25519 signature by `pubkey` over the
- * concatenation of `parts`, and BS_ERR_SIGNATURE otherwise. It must reject a
+ * concatenation of the parts. Return BS_ERR_SIGNATURE for a failed check,
+ * BS_ERR_LIMIT for a provider capacity limit and BS_ERR_PROVIDER if the
+ * backend fails. Both primitives must propagate failures. Reject a
  * non-canonical scalar (S >= L) and a small-order public key, as RFC 8032's
  * strict verification and the reference implementation both do: a signature
  * that is malleable is a revocation identifier that is malleable. The parts

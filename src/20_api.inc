@@ -690,6 +690,10 @@ BS_API BS_MUST_USE bs_limits bs_limits_default(void);
  * block and arena limits. Size these against representative workloads. */
 BS_API BS_MUST_USE bs_limits bs_limits_small(void);
 
+/* Smaller per-request pools. The 32 KiB example also limits parser and regex
+ * scratch space at build time. See docs/SAFETY.md for the tested settings. */
+BS_API BS_MUST_USE bs_limits bs_limits_tiny(void);
+
 /* Reserve fixed-capacity pools. Later steps still need arena space for
  * temporary work and diagnostics. The world borrows tab. */
 BS_API BS_MUST_USE bs_status bs_world_init(bs_world *w, bs_arena *a,

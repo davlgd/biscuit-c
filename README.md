@@ -2,7 +2,7 @@
 
 biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates authorization policies in C. It targets gateways and embedded applications that need offline decisions with a fixed memory budget.
 
-The default Ed25519 build ships as one header and uses the buffer you provide for working storage. An [optional OpenSSL provider](./providers/README.md) adds ECDSA P-384 and opt-in P-256. It uses additional heap memory.
+The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
 **0.6.0 establishes the [application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
@@ -60,14 +60,14 @@ The lower-level `bs_authorize` evaluates an already prepared world. Its separate
 
 ## Size
 
-For smaller working buffers, try `bs_limits_small()`. See the [measured profiles](./docs/SAFETY.md#measured-profiles) for pool sizes, peak usage and portability checks.
+For smaller working buffers, try `bs_limits_small()` or the [32 KiB configuration](./docs/SAFETY.md#tiny-profile). See the [measured profiles](./docs/SAFETY.md#measured-profiles) for pool sizes, peak usage and portability checks.
 
 These figures describe the generated source. Measure the [compiled object and stack](./CONTRIBUTING.md#check-your-change) on your target.
 
 <!-- metrics:begin -->
 ```text
-header        11683 lines
-header       370244 bytes
+header        11703 lines
+header       370874 bytes
 ```
 <!-- metrics:end -->
 

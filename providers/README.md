@@ -1,8 +1,32 @@
-# Optional OpenSSL 3 provider
+# Optional cryptographic providers
+
+The default header is self-contained. Enable a provider explicitly and run its tests on each target.
+
+## Ed25519 with libsodium
+
+Use [sodium.c](./sodium.c) if you already link libsodium or need a faster Ed25519 backend. Install libsodium development files and pkg-config. Use the same configuration for all translation units. Only the application defines `BISCUITS_IMPLEMENTATION`.
+
+```sh
+mkdir -p build
+pkg-config --modversion libsodium
+cc -std=c99 -O2 -fno-strict-aliasing -I. -DBISCUITS_NO_BUNDLED_CRYPTO \
+  $(pkg-config --cflags libsodium) examples/authorize.c providers/sodium.c \
+  $(pkg-config --libs libsodium) -o build/authorize-sodium
+./build/authorize-sodium
+make sodium
+```
+
+The example requires the specification submodule. The provider uses [detached Ed25519 verification](https://doc.libsodium.org/public-key_cryptography/public-key_signatures). The multipart API uses Ed25519ph, a different scheme. The adapter copies the signed parts into a fixed stack buffer for each verification. Its default capacity is **2,048 bytes per signed message**, including framing. A token can contain several such messages. The token length limit and arena capacity are independent.
+
+Increasing `BS_SODIUM_MAX_MESSAGE` at build time increases the adapter's stack reservation. Budget for calls into libsodium as well. Its initialization, allocation and stack behavior are outside the header's memory guarantees. The adapter clears the temporary secret key after deriving an open proof's public key.
+
+A message above capacity returns `BS_ERR_LIMIT`. Initialization and proof derivation failures return `BS_ERR_PROVIDER`. A failed signature check returns `BS_ERR_SIGNATURE`. All three stop authorization without retrying another implementation. Run the tests on the exact libsodium build you plan to ship. They cover Ed25519 vectors, revocation, capacity boundaries, an injected initialization failure and both sample suites with three arena profiles. The system library is outside the adapter's sanitizer coverage.
+
+## ECDSA with OpenSSL 3
 
 Use [openssl.c](./openssl.c) for ECDSA P-384 with SHA-384 and optional P-256 with SHA-256. The default [header](../biscuits.h) has no OpenSSL dependency. P-384 is classical cryptography. Choosing this profile does not provide post-quantum protection.
 
-## Build and test
+### Build and test
 
 Install OpenSSL 3 development files and pkg-config. Check that pkg-config selects the intended libcrypto. The reference comparison also requires a Rust toolchain and downloads the dependencies locked by biscuit-auth 7.0.0.
 
@@ -17,7 +41,7 @@ Compile [the provider](./openssl.c) separately, link libcrypto and define `BISCU
 
 The `provider` target enables P-384. The `provider-full` target adds `BISCUITS_WITH_P256` for interoperability. Apply that flag consistently in addition to `BISCUITS_WITH_P384`. Building the full provider does not change the default request policy.
 
-## Choose a profile
+### Choose a profile
 
 Start with `bs_request_default()`. Set `request.root.alg` to `BS_ALG_SECP384R1` for a 49-byte compressed P-384 root. Use `BS_ALLOW_P384` as the global mask for P-384 alone. For a 33-byte compressed P-256 root set `BS_ALG_SECP256R1` and explicitly include `BS_ALLOW_P256` in the mask. For mixed chains, explicitly include each permitted algorithm. The external mask further restricts third-party signatures. The default request still permits only Ed25519.
 
@@ -25,7 +49,7 @@ Use `bs_verify_and_authorize` for algorithm policy and revocation. The lower-lev
 
 OpenSSL initialization and processing errors can produce `BS_ERR_PROVIDER`. Key validation and signature mismatches can produce `BS_ERR_SIGNATURE`. Both require refusal. The status is not a precise OpenSSL diagnostic.
 
-## Qualification limits
+### Qualification limits
 
 The P-384 build matches 52 of 54 upstream 7.0.0 validations and explicitly rejects two P-256 cases. The full build matches all 54 validations. The [Rust comparison](../tests/conformance/provider.rs) also exercises P-384 and P-256 roots, open and sealed proofs, mixed chains, policy rejection and revocation. It creates temporary test keys on each run. The reference executable uses the checked crate and its lock file.
 

@@ -64,6 +64,41 @@ static void test_request(void) {
 #ifdef UINTPTR_MAX
   check_capacity(&r, &storage[1], sizeof storage - 1U, d.arena_peak);
 #endif
+  {
+    size_t small_peak = d.arena_peak;
+    r.limits = bs_limits_tiny();
+    CHECK(r.limits.max_steps == bs_limits_default().max_steps);
+    CHECK(r.limits.max_iterations == bs_limits_default().max_iterations);
+    d = bs_verify_and_authorize(&r, storage, sizeof storage);
+    REQUIRE(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+    CHECK(d.arena_peak < small_peak);
+    check_capacity(&r, storage, sizeof storage, d.arena_peak);
+    d = bs_verify_and_authorize(&r, storage, sizeof storage);
+    CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+#ifdef BS_TEST_TINY
+    {
+      static const char too_long[] =
+          "resource(\"file1\"); operation(\"read\"); "
+          "allow if \"file1\".matches(\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\");";
+      static const char too_many_args[] =
+          "args(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,"
+          "17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33); allow if true;";
+      r.authorizer = bs_span_make(too_many_args, sizeof too_many_args - 1U);
+      d = bs_verify_and_authorize(&r, storage, 32768U);
+      CHECK(d.status == BS_ERR_LIMIT && d.kind == BS_DECISION_ERROR);
+      r.authorizer = bs_span_make(too_long, sizeof too_long - 1U);
+      d = bs_verify_and_authorize(&r, storage, 32768U);
+      CHECK(d.status == BS_ERR_LIMIT && d.kind == BS_DECISION_ERROR);
+      r.authorizer = bs_span_make(read_policy, sizeof read_policy - 1U);
+      d = bs_verify_and_authorize(&r, storage, 32768U);
+      CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+    }
+#endif
+    r.limits.max_terms = 1U;
+    d = bs_verify_and_authorize(&r, storage, sizeof storage);
+    CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+  }
   r.limits = bs_limits_default();
   r.max_blocks = 2U;
   r.max_token_bytes = n;

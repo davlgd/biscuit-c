@@ -36,6 +36,20 @@ BS_API bs_limits bs_limits_small(void) {
   return l;
 }
 
+BS_API bs_limits bs_limits_tiny(void) {
+  bs_limits l = bs_limits_default();
+  l.max_terms = 224U;
+  l.max_ops = 152U;
+  l.max_exprs = 48U;
+  l.max_preds = 32U;
+  l.max_syms = 16U;
+  l.max_facts = 32U;
+  l.max_rules = 44U;
+  l.max_checks = 44U;
+  l.max_policies = 8U;
+  return l;
+}
+
 /* Spend units of the evaluation's work budget.
  *
  * Saturates at zero rather than wrapping, so a caller that forgets to check

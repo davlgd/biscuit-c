@@ -190,6 +190,33 @@ conformance-v7: $(CONFORMANCE_SHIM) samples-v7
 	    --samples $(BUILD)/$(V7_PACKAGE)/samples
 
 
+# Optional bounded Ed25519 provider. Dependencies are resolved only here.
+SODIUM_FLAGS = -DBISCUITS_NO_BUNDLED_CRYPTO $(shell pkg-config --cflags libsodium)
+SODIUM_LIBS = $(shell pkg-config --libs libsodium)
+SODIUM_CFLAGS ?= $(CFLAGS_RELEASE)
+
+.PHONY: sodium
+sodium: $(HEADER) samples-v7
+	@pkg-config --modversion libsodium
+	@$(CC) $(SODIUM_CFLAGS) $(SODIUM_FLAGS) tests/build/sodium.c $(SODIUM_LIBS) -o $(BUILD)/sodium-bounds
+	@$(BUILD)/sodium-bounds
+	@$(CC) $(SODIUM_CFLAGS) $(SODIUM_FLAGS) -DBS_SODIUM_MAX_MESSAGE=1 tests/build/sodium.c $(SODIUM_LIBS) -o $(BUILD)/sodium-cap
+	@$(BUILD)/sodium-cap
+	@$(CC) $(SODIUM_CFLAGS) $(SODIUM_FLAGS) $(TINY_FLAGS) tests/unit/test_request.c providers/sodium.c $(SODIUM_LIBS) -o $(BUILD)/sodium-tiny-request
+	@$(BUILD)/sodium-tiny-request
+	@set -e; for test in crypto request; do \
+	    $(CC) $(SODIUM_CFLAGS) $(SODIUM_FLAGS) tests/unit/test_$$test.c providers/sodium.c $(SODIUM_LIBS) -o $(BUILD)/sodium-$$test; \
+	    $(BUILD)/sodium-$$test; \
+	done
+	@set -e; for profile in default small tiny; do \
+	    flags=""; case $$profile in small) flags=-DBS_TEST_SMALL;; tiny) flags="$(TINY_FLAGS)";; esac; \
+	    echo "  SODIUM   $$profile"; \
+	    $(CC) $(SODIUM_CFLAGS) $(SODIUM_FLAGS) $$flags $(SHIM_SRC) providers/sodium.c $(SODIUM_LIBS) -o $(BUILD)/sodium-$$profile; \
+	    for suite in $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples; do \
+	        SHIM_TRACE=1 $(PYTHON) tests/conformance/run.py --ed25519-only --shim $(BUILD)/sodium-$$profile --samples $$suite; \
+	    done; \
+	done
+
 # Optional OpenSSL 3 provider. The library remains dependency-free by default.
 EC_FLAGS = -DBISCUITS_WITH_P384 $(shell pkg-config --cflags libcrypto)
 EC_LIBS = $(shell pkg-config --libs libcrypto)
@@ -229,10 +256,23 @@ differential: provider-reference profiles
 	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --features serde-types --bin compare-ref
 	@$(PYTHON) tests/conformance/differential.py $(REF_DIR)/target/debug/compare-ref $(BUILD) $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples
 
-# Replay both suites with the same compiler and two different arena budgets.
+# The tiny profile also changes scratch limits for the whole implementation.
+TINY_FLAGS := -DBS_TEST_TINY -DBS_PARSE_SCRATCH=32 -DBS_RE_MAX_INSTS=64
+.PHONY: tiny
+tiny: $(HEADER) samples-v7
+	@$(CC) $(PROFILE_CFLAGS) $(TINY_FLAGS) -DBS_TEST_REPORT examples/authorize.c -o $(BUILD)/tiny-example
+	@$(BUILD)/tiny-example
+	@$(CC) $(PROFILE_CFLAGS) $(TINY_FLAGS) tests/unit/test_request.c -o $(BUILD)/tiny-request
+	@$(BUILD)/tiny-request
+	@$(CC) $(PROFILE_CFLAGS) $(TINY_FLAGS) $(SHIM_SRC) -o $(BUILD)/profile-tiny
+	@set -e; for suite in $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples; do \
+	    SHIM_TRACE=1 $(PYTHON) tests/conformance/run.py --ed25519-only --shim $(BUILD)/profile-tiny --samples $$suite; \
+	done
+
+# Replay both suites with the default scratch limits.
 PROFILE_CFLAGS ?= $(CFLAGS_RELEASE)
 .PHONY: profiles example32 example-wasm
-profiles: $(HEADER) samples-v7
+profiles: $(HEADER) samples-v7 tiny
 	@set -e; for profile in default small; do \
 	    flags=""; if test "$$profile" = small; then flags=-DBS_TEST_SMALL; fi; \
 	    echo "  PROFILE  $$profile"; \
@@ -418,11 +458,11 @@ lint: check-amalgamation format-check tidy cppcheck invariants check-metrics \
 
 .PHONY: format
 format:
-	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c
+	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c
 
 .PHONY: format-check
 format-check:
-	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c
+	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c
 
 # ---------------------------------------------------------------------------
 # Measurements
