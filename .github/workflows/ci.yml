@@ -63,6 +63,20 @@ jobs:
       - if: matrix.cc == 'clang'
         run: make ref10 REF10_CFLAGS='$(CFLAGS_ASAN) -O1'
 
+  esp32c5:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Cross-build three ESP32-C5 images with ESP-IDF 6.1.1
+        run: |
+          mkdir -p build
+          docker run --rm --network none -v "$PWD:/project:ro" -v "$PWD/build:/project/build" -w /project \
+            espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 \
+            make esp32c5
+
   portability:
     runs-on: ubuntu-latest
     steps:

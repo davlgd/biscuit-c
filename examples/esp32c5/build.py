@@ -70,6 +70,10 @@ def build(profile):
         "config": digest(project / "sdkconfig"),
         "elf": digest(project / "build/bs09.elf"),
         "image": digest(image),
+        "loader": digest(project / "build/bootloader/bootloader.bin"),
+        "partitions": digest(project / "build/partition_table/partition-table.bin"),
+        "source": digest(project / "main/probe.c"),
+        "fixtures": digest(project / "main/fixtures.h"),
         "bytes": image.stat().st_size,
     }
     manifest.write_text(json.dumps(info, indent=2) + "\n")

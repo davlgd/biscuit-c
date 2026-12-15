@@ -11,6 +11,7 @@
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_netif.h"
+#include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -21,6 +22,12 @@
 #define BISCUITS_IMPLEMENTATION
 #include "biscuits.h"
 
+#ifdef NDEBUG
+#error "The qualification harness requires active ESP_ERROR_CHECK diagnostics"
+#endif
+#if CONFIG_FREERTOS_HZ != 100 || !defined(CONFIG_COMPILER_OPTIMIZATION_SIZE)
+#error "Use the same tick frequency and size optimization for all profiles"
+#endif
 #if !defined(CONFIG_IDF_TARGET_ESP32C5) ||                                     \
     defined(CONFIG_ESP_WIFI_NVS_ENABLED) ||                                    \
     defined(CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE) ||                    \
@@ -58,6 +65,7 @@ typedef struct {
   size_t peak;
   unsigned stack_free;
   unsigned udp;
+  unsigned overlap;
   int64_t elapsed;
   uint32_t us[COUNT];
   bool ok;
@@ -94,9 +102,11 @@ static void measure(void *arg) {
           start_packets = atomic_load(&packets);
           start = esp_timer_get_time();
         }
+        unsigned prior = atomic_load(&packets);
         int64_t begin = esp_timer_get_time();
         bs_decision d = bs_verify_and_authorize(&req, arena, CAPACITY);
         int64_t duration = esp_timer_get_time() - begin;
+        unsigned next = atomic_load(&packets);
         if (duration <= 0 || duration > UINT32_MAX || d.status != BS_OK ||
             d.kind != (write ? BS_DECISION_DENY : BS_DECISION_ALLOW) ||
             !d.has_policy || d.policy != 0 || d.failed_count != write ||
@@ -105,6 +115,7 @@ static void measure(void *arg) {
           break;
         }
         if (i >= WARMUP) {
+          t->overlap += next != prior;
           t->us[i - WARMUP] = (uint32_t)duration;
           if (d.arena_peak > t->peak) {
             t->peak = d.arena_peak;
@@ -204,14 +215,27 @@ static bool run_case(unsigned phase, unsigned token) {
       sample.stack_free == 0) {
     return false;
   }
-  printf("BS09 CASE %u %u %zu %zu %zu %zu %zu %zu %u %u %" PRId64, phase, token,
-         sample.before, sample.reserved, sample.minimum, sample.largest,
-         sample.after, sample.peak, sample.stack_free, sample.udp,
-         sample.elapsed);
-  for (unsigned i = 0; i < COUNT; ++i) {
-    printf(" %" PRIu32, sample.us[i]);
+  /* The output buffer belongs to app_main and is never on the worker stack.
+   * Check every conversion before advancing. The host checks a CRC per case. */
+  static char line[1152];
+  int n = snprintf(line, sizeof line,
+                   "BS09 CASE %u %u %zu %zu %zu %zu %zu %zu %u %u %u %" PRId64,
+                   phase, token, sample.before, sample.reserved, sample.minimum,
+                   sample.largest, sample.after, sample.peak, sample.stack_free,
+                   sample.udp, sample.overlap, sample.elapsed);
+  if (n <= 0 || (size_t)n >= sizeof line) {
+    return false;
   }
-  puts("");
+  size_t used = (size_t)n;
+  for (unsigned i = 0; i < COUNT; ++i) {
+    n = snprintf(&line[used], sizeof line - used, " %" PRIu32, sample.us[i]);
+    if (n <= 0 || (size_t)n >= sizeof line - used) {
+      return false;
+    }
+    used += (size_t)n;
+  }
+  uint32_t crc = esp_rom_crc32_le(0, (const uint8_t *)line, (uint32_t)used);
+  printf("%s %08" PRIx32 "\n", line, crc);
   return true;
 }
 
