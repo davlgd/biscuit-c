@@ -82,7 +82,7 @@ BS_API const char *bs_strstatus(bs_status st) {
   static const char *const names[BS_STATUS_COUNT] = {
       "ok",
       "invalid argument",
-      "arena exhausted",
+      "arena or pool exhausted",
       "malformed input",
       "nesting too deep",
       "arithmetic overflow",
@@ -130,9 +130,7 @@ BS_API int bs_span_slice(bs_span s, size_t off, size_t len, bs_span *out) {
   if (!bs_size_add(off, len, &end) || end > s.n) {
     return 0;
   }
-  /* NULL + 0 is undefined in C99, however harmless it looks -- C23 defines
-   * it, this library targets C99 -- so an empty result never does the
-   * arithmetic at all. */
+  /* Avoid arithmetic on a null pointer for empty ranges. */
   if (len == 0U) {
     out->p = NULL;
     out->n = 0U;

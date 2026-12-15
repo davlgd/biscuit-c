@@ -81,7 +81,7 @@ def callgraph(cc: str, header: pathlib.Path, tmp: pathlib.Path) -> dict:
 
 def deepest(graph: dict, frame: dict) -> dict:
     """Longest path by stack bytes, memoised. Sound only without recursion,
-    which tools/check_invariants.py proves separately."""
+    checked separately for direct calls by tools/check_invariants.py."""
     best, path = {}, {}
 
     order = []

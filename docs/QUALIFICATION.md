@@ -1,6 +1,12 @@
 # Experimental qualification report
 
-This report covers the 0.5.0 header. The SHA-256 of the measured source is `43a4b39583065f04707664b33da7d1c2a73446660d3b31c4bb86a5c9acf726dc`. Reproduce the checks using [CONTRIBUTING](../CONTRIBUTING.md) and compare the checksum with the integrated [CI run](https://github.com/davlgd/biscuits.h/actions/workflows/ci.yml). Each workflow summary identifies the checked revision. Pull request runs can use temporary merge commits.
+## 0.6.0 application baseline
+
+The candidate header has SHA-256 `debf31dc122af059dc836a5e825e67fb5662e14386736d15900a8fd3017cee6f`. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) tracks the reviewed revision. The application API retains the 0.5.0 request and decision types. The separate consumer test also checks the configured block and depth bounds. See the [migration guide](./MIGRATION.md).
+
+## 0.5.0 reference
+
+The SHA-256 of the measured source is `43a4b39583065f04707664b33da7d1c2a73446660d3b31c4bb86a5c9acf726dc`. Reproduce the checks using [CONTRIBUTING](../CONTRIBUTING.md) and compare the checksum with the integrated [CI run](https://github.com/davlgd/biscuits.h/actions/workflows/ci.yml). Each workflow summary identifies the checked revision. Pull request runs can use temporary merge commits.
 
 ## Live comparison with biscuit-auth 7.0.0
 

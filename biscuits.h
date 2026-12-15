@@ -209,7 +209,7 @@ extern "C" {
 typedef enum bs_status {
   BS_OK = 0,
   BS_ERR_ARGUMENT,  /* caller passed a null or nonsensical argument */
-  BS_ERR_NOMEM,     /* the caller-provided arena is exhausted */
+  BS_ERR_NOMEM,     /* an arena or typed pool is exhausted */
   BS_ERR_MALFORMED, /* input violates the wire format, truncation included */
   BS_ERR_DEPTH,     /* nesting deeper than BS_MAX_DEPTH */
   BS_ERR_OVERFLOW,  /* an arithmetic operation overflowed */
@@ -224,20 +224,22 @@ typedef enum bs_status {
   BS_STATUS_COUNT,    /* not a status; keep last */
 } bs_status;
 
-/* Short, stable, allocation-free description. Never NULL, even for a value
- * outside the enum -- a corrupted status must not become a crash. */
+/* Short, allocation-free diagnostic. Use the enum for program logic. Never
+ * NULL, even for a value outside the enum -- a corrupted status must not become
+ * a crash. */
 BS_API BS_MUST_USE const char *bs_strstatus(bs_status st);
 
 /* ---------------------------------------------------------------------------
  * Byte ranges
  *
- * bs_span is the only way this library refers to a range of bytes. Raw pointer
- * arithmetic is confined to the accessors below (invariant 4), so an
- * out-of-bounds access has exactly one place it can originate from, and that
- * place is a hundred lines long and model-checked.
+ * Construct borrowed byte ranges with bs_span_make. For n > 0 supply a
+ * pointer to at least n readable bytes. A null pointer produces an empty
+ * span regardless of n. A slice borrows the same storage as its parent.
  *
- * A span does not own its bytes. It is valid for as long as the buffer the
- * caller handed in is valid.
+ * The owner must keep those bytes alive and unchanged through the last
+ * read, including any diagnostics. Reset or rewind invalidates spans into
+ * the released part of an arena. Bounds checks use the declared length
+ * and cannot verify the size or lifetime of the underlying allocation.
  * ------------------------------------------------------------------------ */
 
 typedef struct bs_span {
@@ -426,8 +428,8 @@ BS_API BS_MUST_USE size_t bs_writer_len(const bs_writer *w);
  * Symbol table
  *
  * Predicate names and string terms travel as indices. Indices below 1024 name
- * a well-known symbol shared by every implementation; the rest name a symbol
- * the token carries, numbered across all its blocks in order.
+ * a default symbol or a reserved slot. Higher indices refer to symbols
+ * from ordinary blocks in order or to a third-party block's private table.
  *
  * `entries` is not owned: it points at spans into the token's own bytes.
  * ------------------------------------------------------------------------ */
@@ -1159,7 +1161,7 @@ BS_API const char *bs_strstatus(bs_status st) {
   static const char *const names[BS_STATUS_COUNT] = {
       "ok",
       "invalid argument",
-      "arena exhausted",
+      "arena or pool exhausted",
       "malformed input",
       "nesting too deep",
       "arithmetic overflow",
@@ -1207,9 +1209,7 @@ BS_API int bs_span_slice(bs_span s, size_t off, size_t len, bs_span *out) {
   if (!bs_size_add(off, len, &end) || end > s.n) {
     return 0;
   }
-  /* NULL + 0 is undefined in C99, however harmless it looks -- C23 defines
-   * it, this library targets C99 -- so an empty result never does the
-   * arithmetic at all. */
+  /* Avoid arithmetic on a null pointer for empty ranges. */
   if (len == 0U) {
     out->p = NULL;
     out->n = 0U;

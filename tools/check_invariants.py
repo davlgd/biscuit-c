@@ -1,29 +1,14 @@
 #!/usr/bin/env python3
-"""Verify the design invariants against the shipped header, not the intent.
+"""Check the default build against the limits documented in docs/SAFETY.md.
 
-README.md claims five invariants and says CI enforces them. This is that
-enforcement. Two of the five are checked here soundly, on the compiled
-artifact rather than on the source:
+Inspect undefined symbols for runtime dependencies. Look for cycles among
+direct calls in the LLVM IR. The allowed indirect call to a host function
+in bs_call_extern ends the analysis, so host allocation, recursion and stack
+usage require separate review. Optional providers are outside this build.
 
-  1. No allocation, and 5. minimal libc
-     Compile biscuits.h with BISCUITS_IMPLEMENTATION and list the undefined
-     symbols. Anything the library calls and does not define shows up here, so
-     a malloc that creeps in through any path -- including one hidden behind a
-     macro or a helper -- is caught. The allowed set is the three memory
-     functions and nothing else; see ALLOWED_LIBC for why bzero is among
-     them.
-
-  2. No recursion
-     Emit LLVM IR, build the call graph from it, and look for a cycle. This is
-     sound for this codebase specifically because there are no function
-     pointers (Power of Ten rule 9, which the same absence of indirect calls
-     makes checkable): every edge in the graph is a direct call and the IR
-     names both ends.
-
-The remaining invariants are not mechanically checkable and are not claimed to
-be. Invariant 3 (bounded loops) is a review property; invariant 4 (pointer
-arithmetic confined to named accessors) is pinned by an explicit list below,
-so the set cannot grow without someone editing this file.
+The source scan flags selected pointer arithmetic patterns outside the
+accessor list. It cannot establish bounds or lifetimes. Loop and resource
+budgets also require review.
 
 Usage:  check_invariants.py [--cc clang] [--header biscuits.h]
 """
