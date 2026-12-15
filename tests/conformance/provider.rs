@@ -6,7 +6,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn main() {
-    for alg in [Algorithm::Secp384r1] {
+    for alg in [Algorithm::Secp384r1, Algorithm::Secp256r1] {
         let root = PrivateKey::new_with_algorithm(alg);
         let other = PrivateKey::new_with_algorithm(alg);
         let next = PrivateKey::new_with_algorithm(alg);

@@ -145,8 +145,14 @@ static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
   case BS_ALG_ED25519:
     return (allowed & BS_ALLOW_ED25519) != 0U ? BS_OK : BS_ERR_DISABLED;
   case BS_ALG_SECP256R1:
-    return (allowed & BS_ALLOW_P256) != 0U ? BS_ERR_UNSUPPORTED
-                                           : BS_ERR_DISABLED;
+    if ((allowed & BS_ALLOW_P256) == 0U) {
+      return BS_ERR_DISABLED;
+    }
+#ifdef BISCUITS_WITH_P256
+    return BS_OK;
+#else
+    return BS_ERR_UNSUPPORTED;
+#endif
   case BS_ALG_SECP384R1:
     if ((allowed & BS_ALLOW_P384) == 0U) {
       return BS_ERR_DISABLED;

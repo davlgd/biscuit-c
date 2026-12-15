@@ -419,6 +419,11 @@ int main(int argc, char **argv) {
       size_t len = unhex(argv[++i], record, sizeof record);
       revoked = bs_span_make(record, len);
       probe = 1;
+    } else if (strcmp(argv[i], "--probe") == 0) {
+      probe = 1;
+    } else if (strcmp(argv[i], "--root-p256") == 0) {
+      root_alg = BS_ALG_SECP256R1;
+      probe = 1;
     } else if (strcmp(argv[i], "--root-p384") == 0) {
       root_alg = BS_ALG_SECP384R1;
       probe = 1;

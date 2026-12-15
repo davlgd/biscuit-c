@@ -182,7 +182,7 @@ EC_LIBS = $(shell pkg-config --libs libcrypto)
 EC_SRC := $(SHIM_SRC) providers/openssl.c
 EC_CFLAGS ?= $(CFLAGS_RELEASE)
 
-.PHONY: provider provider-reference
+.PHONY: provider provider-full provider-reference
 provider: $(HEADER) samples-v7
 	@pkg-config --modversion libcrypto
 	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) -c providers/openssl.c -o $(BUILD)/crypto.o
@@ -192,15 +192,20 @@ provider: $(HEADER) samples-v7
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider --p384
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider --p384 --samples $(BUILD)/$(V7_PACKAGE)/samples
 
+provider-full: provider
+	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) -DBISCUITS_WITH_P256 $(EC_SRC) $(EC_LIBS) -o $(BUILD)/provider-full
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full --samples $(BUILD)/$(V7_PACKAGE)/samples
+
 # Build from the same checked archive and its own Cargo.lock.
 REF_DIR := $(BUILD)/reference/$(V7_PACKAGE)
-provider-reference: provider
+provider-reference: provider-full
 	@mkdir -p $(BUILD)/reference
 	@tar -xzf $(V7_ARCHIVE) -C $(BUILD)/reference
 	@cp tests/conformance/provider.rs $(REF_DIR)/provider.rs
 	@printf '\n[[bin]]\nname="provider-ref"\npath="provider.rs"\n' >> $(REF_DIR)/Cargo.toml
 	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --bin provider-ref
-	@$(PYTHON) tests/conformance/provider.py $(BUILD)/provider $(REF_DIR)/target/debug/provider-ref
+	@$(PYTHON) tests/conformance/provider.py $(BUILD)/provider-full $(REF_DIR)/target/debug/provider-ref
 
 # Independent consumer with no project-specific arithmetic or aliasing flags.
 .PHONY: example

@@ -335,7 +335,8 @@ def main() -> int:
             # through the revocation API. Older fixtures only list primaries.
             ids = validation["revocation_ids"]
             primary_count = len(tc["token"])
-            expected_count = primary_count if args.samples == SAMPLES else primary_count + 1
+            tagged = "type" in validation["result"]
+            expected_count = primary_count + int(tagged)
             if len(ids) != expected_count or len(set(ids)) != expected_count:
                 raise ValueError(f"{label}: unexpected identifier count")
             expected["revocation_ids"] = ids[:primary_count]
@@ -344,6 +345,16 @@ def main() -> int:
                             ["--revoked", record], "revoked")
             shim.expect(token, root_key, validation["authorizer_code"],
                         ["--restrict-ed"], "disabled")
+            third = tc["token"][-1].get("external_key")
+            if third:
+                # The policy can see the third-party fact only through the
+                # precise signing key. Use the other compressed point as a control.
+                scheme, point = third.split("/")
+                other = scheme + "/" + ("03" if point[:2] == "02" else "02") + point[2:]
+                facts = 'resource("file1"); operation("read"); '
+                for key, decision in ((third, "allow 0"), (other, "deny")):
+                    source = facts + f"allow if from_third(true) trusting {key};"
+                    shim.expect(token, root_key, source, ["--probe"], decision)
 
         if unsupported:
             n += 1

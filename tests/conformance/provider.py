@@ -15,11 +15,12 @@ def main():
         for line in reference.stdout.splitlines():
             name, key, data, policy, identifiers, other = line.strip().split("\t")
             path.write_bytes(bytes.fromhex(data))
-            flags = ["--root-p384"]
+            alg = {98: "384", 66: "256"}[len(key)]
+            flags = ["--root-p" + alg]
             code = "allow if true;"
             shim.expect(path, key, code, flags, "allow " + policy)
             shim.expect(path, other, code, flags, "signature")
-            shim.expect(path, key, "allow if true trusting secp384r1/" + key + ";",
+            shim.expect(path, key, f"allow if true trusting secp{alg}r1/{key};",
                         flags, "allow " + policy)
             shim.expect(path, key, code, flags + ["--restrict-ed"], "disabled")
             shim.expect(path, key, code, flags + ["--revoked", "30" + "00" * 63], "allow " + policy)
@@ -29,9 +30,10 @@ def main():
                 raise ValueError(f"{name}: unexpected revocation identifiers")
             for record in records:
                 shim.expect(path, key, code, flags + ["--revoked", record], "revoked")
-            print("  REFERENCE", name, "decision and revocation matched")
-            seen.add(name)
-    if seen != {"open", "sealed", "mixed", "mixed-sealed"}:
+            print("  REFERENCE", alg, name, "decision and revocation matched")
+            seen.add((alg, name))
+    names = ("open", "sealed", "mixed", "mixed-sealed")
+    if seen != {(alg, name) for alg in ("384", "256") for name in names}:
         sys.exit("Missing reference cases")
 
 

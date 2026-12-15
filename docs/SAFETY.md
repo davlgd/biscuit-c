@@ -41,7 +41,7 @@ On targets with `uintptr_t`, initialization consumes any padding needed to align
 
 ### Sample measurements
 
-With the v0.2.0 default pools on macOS arm64, the maximum arena peak for the one-call API was 371,792 bytes across the two [sample suites](../tests/conformance/README.md), including the shim's registered function. The largest binary input was 2,010 bytes and the longest authorizer was 349 bytes. These maxima occurred on different requests. The shim uses a separate 1 MiB scratch buffer. The Clang stack estimate from `make stack` was 7,152 bytes, excluding host frames. These observations are specific to this build.
+On macOS arm64 at the [v0.2.0 revision](https://github.com/davlgd/biscuits.h/commit/a6612e0139c1e79bcf8ecc6cfc0316be07aa5aaa) with the default pools, the maximum arena peak for the one-call API was 371,792 bytes across the two [sample suites](../tests/conformance/README.md), including the shim's registered function. The largest binary input was 2,010 bytes and the longest authorizer was 349 bytes. These maxima occurred on different requests. The shim uses a separate 1 MiB scratch buffer. The Clang stack estimate from `make stack` was 7,152 bytes, excluding host frames. These observations are specific to this build.
 
 ## Handling errors
 

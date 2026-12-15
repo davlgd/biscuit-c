@@ -168,6 +168,12 @@ extern "C" {
 #define BS_SECP384R1_PUBKEY_LEN 49U
 #define BS_EC_MAX_DER 104U
 
+/* P-256 interoperability requires both a build opt-in and application policy.
+ */
+#if defined(BISCUITS_WITH_P256) && !defined(BISCUITS_WITH_P384)
+#error "BISCUITS_WITH_P256 requires BISCUITS_WITH_P384"
+#endif
+
 /* The most pieces any signature payload is built from: a version-1 block
  * signature over a third-party block, which is markers, version, data,
  * algorithm, next key, previous signature and external signature. */
@@ -182,9 +188,9 @@ extern "C" {
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 2
+#define BS_VERSION_MINOR 3
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.2.0"
+#define BS_VERSION_STRING "0.3.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -2329,8 +2335,14 @@ static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
   case BS_ALG_ED25519:
     return (allowed & BS_ALLOW_ED25519) != 0U ? BS_OK : BS_ERR_DISABLED;
   case BS_ALG_SECP256R1:
-    return (allowed & BS_ALLOW_P256) != 0U ? BS_ERR_UNSUPPORTED
-                                           : BS_ERR_DISABLED;
+    if ((allowed & BS_ALLOW_P256) == 0U) {
+      return BS_ERR_DISABLED;
+    }
+#ifdef BISCUITS_WITH_P256
+    return BS_OK;
+#else
+    return BS_ERR_UNSUPPORTED;
+#endif
   case BS_ALG_SECP384R1:
     if ((allowed & BS_ALLOW_P384) == 0U) {
       return BS_ERR_DISABLED;
@@ -10734,6 +10746,11 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
       alg = BS_ALG_ED25519;
       width = BS_ED25519_PUBKEY_LEN;
       prefix = 8U;
+    } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
+               bs_span_eq(hex, bs_span_make("secp256r1/", 10U))) {
+      alg = BS_ALG_SECP256R1;
+      width = BS_SECP256R1_PUBKEY_LEN;
+      prefix = 10U;
     } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
                bs_span_eq(hex, bs_span_make("secp384r1/", 10U))) {
       alg = BS_ALG_SECP384R1;

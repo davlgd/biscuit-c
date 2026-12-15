@@ -9,6 +9,8 @@ The default build verifies Ed25519. The [runner](./run.py) feeds binary tokens a
 
 These are expected counts. Run the [checks](../../CONTRIBUTING.md#check-your-change) for the actual score. The two suites overlap. Version 7.0.0 identifies the Rust package. Its Datalog block versions still range from 3 to 6.
 
+The P-384 build matches 52 of 54 validations in the Rust suite. The full provider matches 50 of 50 in the specification suite and 54 of 54 in the Rust suite. These samples cover a subset of the protocol. See the [provider checks](../../providers/README.md) for the independent test of open, sealed and mixed chains.
+
 ## Inputs and comparison
 
 The Makefile checks the published crate's SHA-256 before extracting its samples. The runner accepts the original JSON and the tagged `type` and `value` format. Supply `--samples` with a directory containing the manifest and token files to select another corpus.

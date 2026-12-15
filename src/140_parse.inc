@@ -1034,6 +1034,11 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
       width = BS_ED25519_PUBKEY_LEN;
       prefix = 8U;
     } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
+               bs_span_eq(hex, bs_span_make("secp256r1/", 10U))) {
+      alg = BS_ALG_SECP256R1;
+      width = BS_SECP256R1_PUBKEY_LEN;
+      prefix = 10U;
+    } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
                bs_span_eq(hex, bs_span_make("secp384r1/", 10U))) {
       alg = BS_ALG_SECP384R1;
       width = BS_SECP384R1_PUBKEY_LEN;
