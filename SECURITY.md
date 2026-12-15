@@ -14,11 +14,11 @@ The library does not fetch keys, consult a clock or maintain a revocation databa
 
 ## Cryptography
 
-The bundled implementation verifies Ed25519 signatures. The [Biscuit specification](https://doc.biscuitsec.org/reference/specifications) also defines ECDSA with P-256 and P-384. This build rejects those sample tokens. Never substitute another algorithm when verification is unavailable.
+The bundled implementation verifies Ed25519 signatures. The [Biscuit specification](https://doc.biscuitsec.org/reference/specifications) also defines ECDSA with P-256 and P-384. The default build rejects ECDSA samples. The [optional provider](./providers/README.md) supports P-384 with SHA-384. Never substitute another algorithm when verification is unavailable.
 
 The one-call API defaults to `BS_ALLOW_ED25519`. To prohibit every algorithm, set `request.algorithms` to zero. A third-party signature also requires its bit in `request.external_algorithms`. The latter permits all known algorithms by default, subject to the global mask. A forbidden algorithm returns `BS_ERR_DISABLED`. Allowing `BS_ALLOW_P256` or `BS_ALLOW_P384` cannot supply a missing implementation and returns `BS_ERR_UNSUPPORTED` when needed. These request settings do not affect the low-level API.
 
-If your deployment excludes Ed25519, do not use this build to authorize requests. None of these three signature schemes offers post-quantum protection. See the [Biscuit FAQ](https://www.biscuitsec.org/docs/help/faq/) and the [December 2026 NSA advisory for national security systems](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
+If your deployment excludes Ed25519, omit its bit from the global mask and use the one-call API with a permitted provider. None of these three signature schemes offers post-quantum protection. See the [Biscuit FAQ](https://www.biscuitsec.org/docs/help/faq/) and the [December 2026 NSA advisory for national security systems](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/).
 
 ### Source and changes
 

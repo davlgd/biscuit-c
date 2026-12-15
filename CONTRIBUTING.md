@@ -19,6 +19,8 @@ make
 
 The default target builds the header and runs the unit, conformance, portable arithmetic, external crypto and invariant checks.
 
+For optional ECDSA checks, follow the [provider build and reference tests](./providers/README.md).
+
 ## Edit the library
 
 Change the fragments in [src](./src/). The [generator](./tools/amalgamate.py) defines their order. A new fragment needs an entry there.

@@ -34,24 +34,6 @@
 #define BS_F_PROOF_NEXT_SECRET 1U
 #define BS_F_PROOF_FINAL_SIGNATURE 2U
 
-#define BS_KNOWN_ALGORITHMS (BS_ALLOW_ED25519 | BS_ALLOW_P256 | BS_ALLOW_P384)
-
-/* The decoder applies policy before dispatching to any signature provider. */
-static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
-  switch (alg) {
-  case BS_ALG_ED25519:
-    return (allowed & BS_ALLOW_ED25519) != 0U ? BS_OK : BS_ERR_DISABLED;
-  case BS_ALG_SECP256R1:
-    return (allowed & BS_ALLOW_P256) != 0U ? BS_ERR_UNSUPPORTED
-                                           : BS_ERR_DISABLED;
-  case BS_ALG_SECP384R1:
-    return (allowed & BS_ALLOW_P384) != 0U ? BS_ERR_UNSUPPORTED
-                                           : BS_ERR_DISABLED;
-  default:
-    return BS_ERR_UNSUPPORTED;
-  }
-}
-
 static bs_status bs_pb_pubkey(bs_span in, bs_public_key *out,
                               unsigned int allowed) {
   bs_cursor c = bs_cursor_make(in);
@@ -139,7 +121,7 @@ static bs_status bs_pb_external_sig(bs_span in, bs_signed_block *out,
  * cannot infer it: a SignedBlock looks identical wherever it sits. */
 static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
                                     int is_authority, unsigned int allowed,
-                                    unsigned int external) {
+                                    unsigned int external, bs_alg signer) {
   bs_cursor c = bs_cursor_make(in);
   bs_pb_field f;
   int have_block = 0;
@@ -215,13 +197,12 @@ static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
   if (!have_block || !have_next || !have_sig) {
     return BS_ERR_MALFORMED;
   }
-  /* This build only accepts Ed25519 signing keys. The signer of a block
-   * is the root or the previous block's next key. */
-  if (out->signature.n != BS_ED25519_SIG_LEN) {
+  /* The previous block supplies the signing key, except at the root. */
+  if (!bs_signature_size(signer, out->signature.n)) {
     return BS_ERR_MALFORMED;
   }
   if (out->has_external) {
-    if (out->external_signature.n != BS_ED25519_SIG_LEN) {
+    if (!bs_signature_size(out->external_key.alg, out->external_signature.n)) {
       return BS_ERR_MALFORMED;
     }
     /* SPECIFICATIONS.md: "Signature version 1 *must* be used for third-party
@@ -268,20 +249,19 @@ static bs_status bs_pb_proof(bs_span in, bs_token *out) {
     return BS_ERR_MALFORMED;
   }
 
-  /* Every other key and signature in the container has its width checked; the
-   * proof was the exception. An Ed25519 secret scalar is 32 bytes and a
-   * signature is 64. Like the block signatures above, this is exact only
-   * while Ed25519 is the sole accepted algorithm. */
-  if (out->proof.n !=
-      (out->sealed ? BS_ED25519_SIG_LEN : BS_ED25519_SECRET_LEN)) {
-    return BS_ERR_MALFORMED;
+  {
+    bs_alg alg = out->blocks[out->block_count - 1U].next_key.alg;
+    if (out->sealed ? !bs_signature_size(alg, out->proof.n)
+                    : out->proof.n != bs_secret_width(alg)) {
+      return BS_ERR_MALFORMED;
+    }
   }
   return BS_OK;
 }
 
 static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
                                   unsigned int allowed, unsigned int external,
-                                  size_t max_blocks) {
+                                  size_t max_blocks, bs_alg root_alg) {
   bs_cursor c;
   bs_pb_field f;
   size_t appended = 0;
@@ -374,8 +354,8 @@ static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
    * the signature chain is verified block by block from the authority
    * outwards, and a reordered token must not verify. */
   {
-    bs_status st =
-        bs_pb_signed_block(authority, &tok.blocks[0], 1, allowed, external);
+    bs_status st = bs_pb_signed_block(authority, &tok.blocks[0], 1, allowed,
+                                      external, root_alg);
     if (st != BS_OK) {
       return st;
     }
@@ -393,8 +373,8 @@ static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
         return BS_ERR_MALFORMED;
       }
       BS_ASSERT(index < tok.block_count);
-      st =
-          bs_pb_signed_block(f.bytes, &tok.blocks[index], 0, allowed, external);
+      st = bs_pb_signed_block(f.bytes, &tok.blocks[index], 0, allowed, external,
+                              tok.blocks[index - 1U].next_key.alg);
       if (st != BS_OK) {
         return st;
       }
@@ -418,7 +398,7 @@ static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
 
 BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
   return bs_parse_limited(a, input, out, BS_KNOWN_ALGORITHMS,
-                          BS_KNOWN_ALGORITHMS, BS_MAX_BLOCKS);
+                          BS_KNOWN_ALGORITHMS, BS_MAX_BLOCKS, BS_ALG_ED25519);
 }
 
 BS_API bs_span bs_token_revocation_id(const bs_token *t, size_t index) {

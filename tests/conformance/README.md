@@ -1,6 +1,6 @@
 # Biscuit conformance
 
-The [runner](./run.py) feeds binary tokens and authorizer programs to the [C adapter](./shim.c). One token may have several validations. A correct rejection counts as a matching outcome.
+The default build verifies Ed25519. The [runner](./run.py) feeds binary tokens and authorizer programs to the [C adapter](./shim.c). One token may have several validations. A correct rejection counts as a matching outcome.
 
 | Corpus | Tokens in scope | Expected outcomes in scope | Explicit ECDSA rejections |
 | --- | --- | --- | --- |
@@ -13,12 +13,12 @@ These are expected counts. Run the [checks](../../CONTRIBUTING.md#check-your-cha
 
 The Makefile checks the published crate's SHA-256 before extracting its samples. The runner accepts the original JSON and the tagged `type` and `value` format. Supply `--samples` with a directory containing the manifest and token files to select another corpus.
 
-The Ed25519 profile requires all five tiers. It requires an explicit unsupported result for the ECDSA samples. Without `--ed25519-only`, the runner compares all algorithms normally.
+The Ed25519 profile requires all five tiers. It requires an explicit unsupported result for the ECDSA samples. The [optional provider](../../providers/README.md) uses `--p384` to require P-384 and reject P-256. With neither flag, the runner compares every algorithm.
 
 | Tier | Comparison |
 | --- | --- |
 | `decode` | Expected parsing outcome, including reference visibility after successful verification |
-| `revocation_ids` | Recorded identifiers in block order |
+| `revocation_ids` | Primary identifiers in block order and denial for each recorded ECDSA alias |
 | `signatures` | Chain and proof verification |
 | `blocks` | Rendered Datalog with surrounding whitespace stripped |
 | `authorize` | Policy index on success, normalized error and applicable failed checks otherwise |

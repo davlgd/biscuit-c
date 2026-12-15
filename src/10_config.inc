@@ -117,6 +117,7 @@
 #define BS_ED25519_SECRET_LEN 32U
 #define BS_SECP256R1_PUBKEY_LEN 33U
 #define BS_SECP384R1_PUBKEY_LEN 49U
+#define BS_EC_MAX_DER 104U
 
 /* The most pieces any signature payload is built from: a version-1 block
  * signature over a third-party block, which is markers, version, data,
