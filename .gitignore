@@ -55,7 +55,9 @@ dkms.conf
 *.dwo
 
 # Project
-build/
+/build/
+/authorize
+__pycache__/
 *.gcda
 *.gcno
 *.profraw

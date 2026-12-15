@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Run the official Biscuit conformance suite against any implementation.
 
-The suite ships with the specification: 38 binary tokens and, for each, the
-authorization result a correct implementation must produce. This runner drives
+Each suite ships binary tokens and expected outcomes. This runner drives
 it through a *shim* -- a small program that speaks the protocol described in
 tests/conformance/README.md. The shim is the only implementation-specific
 part, so the same runner scores biscuits.h, biscuit-rust, or anything else.
@@ -12,30 +11,29 @@ authorize them scores on the decode and signature tiers rather than reporting
 a flat zero, which is what makes this usable as a development signal instead
 of a release gate that only turns green on the last day.
 
-  run.py --shim build/conformance_shim
+  run.py --ed25519-only --shim build/conformance_shim
   run.py --shim ./my_shim --filter expressions --verbose
 """
 
 import argparse
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "vendor" / "biscuit-spec" / "samples" / "current"
 
-# Tiers, in dependency order: a failure at one tier makes the later ones
-# meaningless for that case, so they are reported as blocked rather than
-# failed. Only a tier the shim declares support for is scored at all.
+# Only tiers with an expected result and shim support can be compared.
 TIERS = ("decode", "revocation_ids", "signatures", "blocks", "authorize")
 
-# Cases this implementation is documented as not supporting. They still run --
-# a skipped test hides a regression -- but a failure is reported as a TAP TODO
-# rather than counted against the score, and an unexpected pass is flagged.
+# The Ed25519 build must explicitly reject these algorithms.
 KNOWN_UNSUPPORTED = {
-    "test036_secp256r1.bc": "ECDSA secp256r1, deferred to 1.1 (SECURITY.md)",
-    "test037_secp256r1_third_party.bc": "ECDSA secp256r1, deferred to 1.1 (SECURITY.md)",
+    "test036_secp256r1.bc",
+    "test037_secp256r1_third_party.bc",
+    "test040_secp384r1.bc",
+    "test041_secp384r1_third_party.bc",
 }
 
 # Only these error kinds mean the token never decoded. A `signature` error is
@@ -62,6 +60,7 @@ ERROR_KINDS = {
     ("Format", "InvalidKeySize"): "format",
     ("Format", "InvalidKey"): "format",
     ("Format", "UnknownPublicKey"): "format",
+    ("Format", "UnknownSymbol"): "format",
     ("Format", "Version"): "format",
     ("FailedLogic", "Unauthorized"): "unauthorized",
     ("FailedLogic", "InvalidBlockRule"): "invalid_block_rule",
@@ -72,6 +71,16 @@ ERROR_KINDS = {
     ("Execution", "Timeout"): "timeout",
     ("Execution", "TooManyFacts"): "too_many_facts",
     ("Execution", "TooManyIterations"): "too_many_iterations",
+}
+
+
+def snake_case(name: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
+
+
+TAGGED_ERRORS = {
+    (snake_case(family), snake_case(kind)): outcome
+    for (family, kind), outcome in ERROR_KINDS.items()
 }
 
 
@@ -91,6 +100,25 @@ def canonical_error(err: dict) -> str:
 def expected_outcome(validation: dict) -> dict:
     """Reduce an expected result to what an implementation must agree on."""
     result = validation["result"]
+    # biscuit-auth 7 uses adjacently tagged enums, including for failed
+    # checks. Keep the old format for the independent specification suite.
+    if "type" in result:
+        if result["type"] == "ok":
+            return {"ok": True, "policy": result["value"]}
+        if result["type"] != "err":
+            raise UnknownExpectation(result["type"])
+        err = result["value"]
+        body = err["value"]
+        key = (err["type"], body["type"])
+        if key not in TAGGED_ERRORS:
+            raise UnknownExpectation("/".join(key))
+        out = {"ok": False, "kind": TAGGED_ERRORS[key]}
+        if out["kind"] == "unauthorized":
+            out["failed_checks"] = sorted(
+                check["value"]["rule"] for check in body["value"]["checks"]
+            )
+        return out
+
     if "Ok" in result:
         return {"ok": True, "policy": result["Ok"]}
 
@@ -228,24 +256,27 @@ def compare(tier: str, expected, actual) -> tuple:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--shim", default=str(ROOT / "build" / "conformance_shim"))
+    ap.add_argument("--samples", type=pathlib.Path, default=SAMPLES,
+                    help="directory containing samples.json and .bc files")
+    ap.add_argument("--ed25519-only", action="store_true",
+                    help="require explicit unsupported results for ECDSA")
     ap.add_argument("--filter", default="", help="substring match on the test title or filename")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--json", metavar="FILE", help="write a machine-readable report")
     args = ap.parse_args()
 
-    samples_file = SAMPLES / "samples.json"
+    samples_file = args.samples / "samples.json"
     if not samples_file.is_file():
-        sys.exit(
-            "conformance: specification samples not found.\n"
-            "  Run: git submodule update --init --depth 1"
-        )
+        hint = "\n  Run: git submodule update --init --depth 1" if args.samples == SAMPLES else ""
+        sys.exit(f"conformance: missing {samples_file}{hint}")
     suite = json.loads(samples_file.read_text())
     root_key = suite["root_public_key"]
 
     shim = Shim(pathlib.Path(args.shim))
     shim.probe()
-    if not shim.capabilities:
-        print(f"# shim {args.shim} declares no capabilities; everything is skipped")
+    missing = set(TIERS) - shim.capabilities
+    if missing == set(TIERS) or (args.ed25519_only and missing):
+        sys.exit(f"conformance: missing shim capabilities: {sorted(missing)}")
 
     cases, report = [], []
     for tc in suite["testcases"]:
@@ -254,10 +285,12 @@ def main() -> int:
         for name, validation in tc["validations"].items():
             cases.append((tc, name, validation))
 
+    if not cases:
+        sys.exit("conformance: no matching validations")
     n = 0
-    tally = {t: [0, 0, 0, 0] for t in TIERS}  # pass, fail, skip, todo
+    tally = {t: [0, 0, 0, 0] for t in TIERS}  # pass, fail, skip, unsupported
     for tc, vname, validation in cases:
-        token = SAMPLES / tc["filename"]
+        token = args.samples / tc["filename"]
         actual = shim.evaluate(token, root_key, validation["authorizer_code"])
         label = f"{tc['filename']}[{vname or 'default'}]"
 
@@ -278,13 +311,24 @@ def main() -> int:
         }
         expected.update(expected["outcome"])
 
-        todo = KNOWN_UNSUPPORTED.get(tc["filename"])
+        unsupported = args.ed25519_only and tc["filename"] in KNOWN_UNSUPPORTED
 
         if "_shim_error" in actual:
             n += 1
             print(f"not ok {n} - {label} # shim error: {actual['_shim_error']}")
             for t in TIERS:
                 tally[t][1] += 1
+            continue
+
+        if unsupported:
+            n += 1
+            rejected = (isinstance(actual.get("decode"), dict) and
+                        actual.get("result") == {"ok": False, "kind": "unsupported"})
+            print(f"{'ok' if rejected else 'not ok'} {n} - {label} explicit ECDSA rejection")
+            report.append({"case": label, "tier": "unsupported", "passed": rejected,
+                           "detail": "" if rejected else "expected explicit ECDSA rejection"})
+            for tier in TIERS:
+                tally[tier][3 if rejected else 1] += 1
             continue
 
         for tier in TIERS:
@@ -300,13 +344,6 @@ def main() -> int:
                 print(f"ok {n} - {label} {tier} # SKIP {detail}")
                 continue
 
-            if todo:
-                tally[tier][3] += 1
-                verdict = "ok" if passed else "not ok"
-                note = "unexpectedly passed" if passed else todo
-                print(f"{verdict} {n} - {label} {tier} # TODO {note}")
-                continue
-
             tally[tier][0 if passed else 1] += 1
             print(f"{'ok' if passed else 'not ok'} {n} - {label} {tier}")
             if not passed:
@@ -317,7 +354,7 @@ def main() -> int:
 
     print(f"1..{n}")
     print("#")
-    print("# tier              pass  fail  skip  todo")
+    print("# tier              pass  fail  skip  unsupported")
     for t in TIERS:
         p, f, s, d = tally[t]
         print(f"# {t:<17} {p:>4}  {f:>4}  {s:>4}  {d:>4}")
@@ -325,8 +362,9 @@ def main() -> int:
     full = sum(1 for tc in suite["testcases"]) if not args.filter else len(
         {c[0]["filename"] for c in cases})
     scored = tally["authorize"][0]
-    print(f"#\n# conformance: {scored}/{len(cases)} validations authorized correctly "
-          f"across {full} sample tokens")
+    excluded = tally["authorize"][3]
+    print(f"#\n# conformance: {scored}/{len(cases) - excluded} authorization outcomes matched "
+          f"across {full} sample tokens ({excluded} unsupported validations)")
 
     if args.json:
         pathlib.Path(args.json).write_text(json.dumps(

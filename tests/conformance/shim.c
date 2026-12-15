@@ -139,26 +139,13 @@ static size_t unhex(const char *h, uint8_t *out, size_t cap) {
   return n;
 }
 
-/* The tables a block's indices are numbered against.
- *
- * A third-party block numbers both its symbols and its public keys against
- * its own tables, not the token's. Using the token's does not fail: it
- * renames predicates and resolves `trusting ed25519/...` to the wrong key,
- * which authorizes the wrong things quietly. */
-static const bs_tables *tables_for(const bs_token *t, const bs_tables *tab,
-                                   size_t i, bs_tables *own, bs_arena *arena) {
-  if (t->blocks[i].has_external &&
-      bs_tables_build_block(arena, t->blocks[i].block, own) == BS_OK) {
-    return own;
-  }
-  return tab;
-}
-
 /* The result vocabulary in tests/conformance/README.md. The runner normalises
  * the reference's error enum to the same words, so both sides are compared on
  * what the specification says rather than on one language's struct shapes. */
 static const char *error_kind(bs_status st) {
   switch (st) {
+  case BS_ERR_UNSUPPORTED:
+    return "unsupported";
   case BS_ERR_OVERFLOW:
     return "overflow";
   case BS_ERR_TYPE:
@@ -175,7 +162,6 @@ static const char *error_kind(bs_status st) {
   case BS_ERR_NOMEM:
   case BS_ERR_DEPTH:
   case BS_ERR_LIMIT:
-  case BS_ERR_UNSUPPORTED:
   case BS_STATUS_COUNT:
   default:
     return "format";
@@ -227,7 +213,7 @@ static bs_status extern_test(void *ctx, bs_term left, const bs_term *right,
 /* Load every block into the world, add the authorizer's own statements, and
  * decide. */
 static void emit_authorize(const bs_token *t, const bs_tables *tab,
-                           bs_arena *arena) {
+                           const bs_tables *per_block, bs_arena *arena) {
   static bs_world world;
   static bs_symtab syms;
   static char check_buf[8 * 1024];
@@ -258,8 +244,7 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
   /* Facts first, then rules and checks: a rule may only be loaded once the
    * symbols its predicates name are interned, and facts do that interning. */
   for (i = 0; i < t->block_count; i++) {
-    bs_tables own;
-    const bs_tables *use = tables_for(t, tab, i, &own, arena);
+    const bs_tables *use = &per_block[i];
     st = bs_world_load_facts(&world, &syms, &use->symbols, t->blocks[i].block,
                              i);
     if (st != BS_OK) {
@@ -269,8 +254,7 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
     }
   }
   for (i = 0; i < t->block_count; i++) {
-    bs_tables own;
-    const bs_tables *use = tables_for(t, tab, i, &own, arena);
+    const bs_tables *use = &per_block[i];
     st = bs_world_load_logic(&world, &syms, &use->symbols, t, use,
                              t->blocks[i].block, i);
     if (st != BS_OK) {
@@ -306,10 +290,9 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
   (void)printf(",\"failed_checks\":[");
   for (i = 0; i < v.failed_count; i++) {
     bs_writer w;
-    bs_tables own;
     const bs_tables *use = tab;
     if (v.failed[i].block < t->block_count) {
-      use = tables_for(t, tab, v.failed[i].block, &own, arena);
+      use = &per_block[v.failed[i].block];
     }
     (void)bs_writer_init(&w, check_buf, sizeof check_buf);
     if (bs_failed_check_print(&w, arena, use, &v.failed[i]) != BS_OK) {
@@ -326,8 +309,26 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
 static void emit_token(const bs_token *t, bs_arena *arena) {
   bs_tables tab;
   size_t i;
-  int verified = 0;
-  int have_tables = 0;
+  bs_tables per_block[BS_MAX_BLOCKS];
+  bs_status signature =
+      bs_token_verify(t, bs_span_make(g_root_key, g_root_key_len));
+
+  /* Decode includes resolving references. A bad signature takes precedence:
+   * those samples may deliberately have reordered or corrupted blocks. */
+  if (signature == BS_OK) {
+    bs_status st = bs_tables_build(arena, t, &tab);
+    for (i = 0; i < t->block_count && st == BS_OK; i++) {
+      if (t->blocks[i].has_external) {
+        st = bs_tables_build_block(arena, t->blocks[i].block, &per_block[i]);
+      } else {
+        per_block[i] = tab;
+      }
+    }
+    if (st != BS_OK) {
+      emit_decode_error(st);
+      return;
+    }
+  }
 
   (void)printf("{\"decode\":\"ok\",\"revocation_ids\":[");
   for (i = 0; i < t->block_count; i++) {
@@ -337,22 +338,15 @@ static void emit_token(const bs_token *t, bs_arena *arena) {
   }
   (void)printf("]");
 
-  {
-    bs_status st = bs_token_verify(t, bs_span_make(g_root_key, g_root_key_len));
-    verified = (st == BS_OK);
-    if (verified) {
-      (void)printf(",\"signatures\":\"ok\"");
-    } else {
-      (void)printf(",\"signatures\":{\"error\":\"%s\"}", bs_strstatus(st));
-    }
-  }
-
-  if (bs_tables_build(arena, t, &tab) == BS_OK) {
+  if (signature != BS_OK) {
+    (void)printf(",\"signatures\":{\"error\":\"%s\"}", bs_strstatus(signature));
+    emit_result_error(error_kind(signature));
+  } else {
+    (void)printf(",\"signatures\":\"ok\"");
     (void)printf(",\"blocks\":[");
     for (i = 0; i < t->block_count; i++) {
       bs_writer w;
-      bs_tables own;
-      const bs_tables *use = tables_for(t, &tab, i, &own, arena);
+      const bs_tables *use = &per_block[i];
       (void)bs_writer_init(&w, block_buf, sizeof block_buf);
       if (bs_block_print(&w, arena, use, t->blocks[i].block) != BS_OK) {
         (void)printf("%snull", (i > 0) ? "," : "");
@@ -364,17 +358,7 @@ static void emit_token(const bs_token *t, bs_arena *arena) {
       emit_json_string(block_buf, bs_writer_len(&w));
     }
     (void)printf("]");
-    have_tables = 1;
-  }
-
-  /* A token whose chain does not verify is never authorized: whatever it
-   * claims, nothing vouches for it. */
-  if (!verified) {
-    emit_result_error("signature");
-  } else if (have_tables) {
-    emit_authorize(t, &tab, arena);
-  } else {
-    emit_result_error("format");
+    emit_authorize(t, &tab, per_block, arena);
   }
 
   (void)printf("}\n");

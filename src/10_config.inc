@@ -119,12 +119,13 @@
  * needs them whether or not the bundled verifier is compiled in.
  * ------------------------------------------------------------------------ */
 
-/* Ed25519 keys are compressed Edwards points; secp256r1 keys are compressed
+/* Ed25519 keys are compressed Edwards points; ECDSA keys are compressed
  * SEC1 points, whose leading byte must be 0x02 or 0x03. */
 #define BS_ED25519_PUBKEY_LEN 32U
 #define BS_ED25519_SIG_LEN 64U
 #define BS_ED25519_SECRET_LEN 32U
 #define BS_SECP256R1_PUBKEY_LEN 33U
+#define BS_SECP384R1_PUBKEY_LEN 49U
 
 /* The most pieces any signature payload is built from: a version-1 block
  * signature over a third-party block, which is markers, version, data,

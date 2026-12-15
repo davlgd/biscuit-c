@@ -77,7 +77,8 @@ CFLAGS_DEBUG   := $(CFLAGS_COMMON) -O0 -g
 # entirely, before the sanitizer ever sees it -- so a clean -O1 run is not
 # evidence of a clean -O0 one.
 SAN_COMMON := -g -fno-omit-frame-pointer -fno-sanitize-recover=all
-CFLAGS_ASAN := $(CFLAGS_COMMON) $(SAN_COMMON) -fsanitize=address,undefined
+# Clang's -fwrapv masks UBSan diagnostics for negative signed left shifts.
+CFLAGS_ASAN := $(filter-out -fwrapv,$(CFLAGS_COMMON)) $(SAN_COMMON) -fsanitize=address,undefined
 CFLAGS_MSAN := $(CFLAGS_COMMON) $(SAN_COMMON) -fsanitize=memory \
                -fsanitize-memory-track-origins=2
 CFLAGS_COV  := $(CFLAGS_COMMON) -O0 -g \
@@ -97,7 +98,7 @@ FUZZ_SRCS   := $(wildcard fuzz/*.c)
 FUZZ_BINS   := $(patsubst fuzz/%.c,$(BUILD)/%,$(FUZZ_SRCS))
 # Everything written by hand, for the formatters and linters. The generated
 # header is covered through the fragments it is built from.
-ALL_C       := $(UNIT_SRCS) $(SHIM_SRC) tests/build/no_bundled_crypto.c \
+ALL_C       := $(UNIT_SRCS) $(SHIM_SRC) examples/authorize.c tests/build/no_bundled_crypto.c \
                $(FUZZ_SRCS)
 
 .PHONY: all
@@ -153,7 +154,50 @@ $(CONFORMANCE_SHIM): $(SHIM_SRC) $(HEADER) | $(BUILD)
 
 .PHONY: conformance
 conformance: $(CONFORMANCE_SHIM)
-	@$(PYTHON) tests/conformance/run.py --shim $(CONFORMANCE_SHIM)
+	@$(PYTHON) tests/conformance/run.py --shim $(CONFORMANCE_SHIM) --ed25519-only
+
+# Independent of the pinned specification. Only this opt-in target needs
+# network access on the first run. Verify the crates.io checksum before use.
+V7_PACKAGE := biscuit-auth-7.0.0
+V7_ARCHIVE := $(BUILD)/$(V7_PACKAGE).crate
+V7_SHA256 := b98389a2e862dbf5439960e340fe708aee319e6eacaa360b4426afb1cc859f6e
+
+$(V7_ARCHIVE): | $(BUILD)
+	@curl -fsSL "https://static.crates.io/crates/biscuit-auth/$(V7_PACKAGE).crate" -o $@.tmp
+	@mv $@.tmp $@
+
+.PHONY: samples-v7 conformance-v7
+samples-v7: $(V7_ARCHIVE)
+	@echo "$(V7_SHA256)  $(V7_ARCHIVE)" | shasum -a 256 -c -
+	@tar -xzf $(V7_ARCHIVE) -C $(BUILD) $(V7_PACKAGE)/samples
+
+conformance-v7: $(CONFORMANCE_SHIM) samples-v7
+	@$(PYTHON) tests/conformance/run.py --shim $(CONFORMANCE_SHIM) --ed25519-only \
+	    --samples $(BUILD)/$(V7_PACKAGE)/samples
+
+# Independent consumer with no project-specific arithmetic or aliasing flags.
+.PHONY: example
+example: $(HEADER) | $(BUILD)
+	@set -e; for std in c99 c17 c23; do \
+	    if test "$$std" = c23 && ! printf 'int main(void){return 0;}\n' | \
+	        $(CC) -std=c23 -x c -fsyntax-only - >/dev/null 2>&1; then \
+	        echo "SKIP c23: compiler does not accept -std=c23"; continue; \
+	    fi; \
+	    for opt in -O0 -O2; do \
+	        echo "  EXAMPLE  $$std $$opt"; \
+	        $(CC) -std=$$std $$opt -Wall -Wextra -Werror -pedantic -I. \
+	            examples/authorize.c -o $(BUILD)/authorize; \
+	        ./$(BUILD)/authorize; \
+	    done; \
+	done
+
+.PHONY: conformance-asan
+conformance-asan: $(HEADER) samples-v7
+	@$(CC) $(CSTD) $(INCLUDE) $(SAN_COMMON) -O1 -fsanitize=address,undefined \
+	    $(SHIM_SRC) -o $(BUILD)/asan_shim
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/asan_shim --ed25519-only
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/asan_shim --ed25519-only \
+	    --samples $(BUILD)/$(V7_PACKAGE)/samples
 
 # ---------------------------------------------------------------------------
 # Sanitizers
@@ -306,7 +350,7 @@ format-check:
 size: $(HEADER)
 	@$(PYTHON) tools/metrics.py --cc $(CC)
 
-# The headline numbers live in README.md and are regenerated, never typed.
+# Pin the generated header size. Object size is target-specific (make size).
 .PHONY: metrics
 metrics: $(HEADER)
 	@$(PYTHON) tools/metrics.py --cc $(CC) --write

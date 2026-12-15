@@ -296,6 +296,7 @@ static void test_body_may_open_with_an_expression(void) {
 }
 
 static void test_trust_annotations(void) {
+  CHECK(parse("check if a($x) trusting secp384r1/02") == BS_ERR_UNSUPPORTED);
   REQUIRE(parse("check if a($x) trusting authority") == BS_OK);
   CHECK(W.rules[0].trust == (BS_ORIGIN_AUTHORIZER | BS_ORIGIN_ONE(0U)));
 

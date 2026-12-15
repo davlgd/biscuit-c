@@ -20,47 +20,16 @@
  * ---------------------------------------------------------------------------
  * Design invariants
  * ---------------------------------------------------------------------------
- * These are not aspirations. Each one is enforced by a CI job, and breaking
- * one is a build failure, not a review comment. See docs/SAFETY.md.
+ * The host supplies storage and owns the lifetime of borrowed input.
+ * A reset invalidates all arena views. Check return values before reading
+ * results. Only BS_OK and BS_VERDICT_ALLOW together grant access.
  *
- *   1. No allocation.        The library never calls malloc. All memory comes
- *                            from a caller-provided buffer via bs_arena, which
- *                            bump-allocates and is never freed piecewise. This
- *                            makes use-after-free and double-free unreachable
- *                            by construction, not by discipline.
+ * The library uses explicit stacks, bounded pools, checked byte accessors
+ * and a limited C runtime. Review work limits and aliasing separately.
+ * Host callbacks and cryptographic providers have their own resource costs.
+ * See docs/SAFETY.md for the checks and their limits.
  *
- *   2. No recursion.         Nested structures (sets, arrays, maps, closures)
- *                            are walked with an explicit, bounded stack. Stack
- *                            depth is therefore a compile-time constant.
- *
- *   3. Bounded loops.        Every loop has a static or caller-supplied upper
- *                            bound. Datalog evaluation is governed by explicit
- *                            fact/iteration limits from the specification.
- *
- *   4. No pointer arithmetic. Byte ranges are bs_span values (pointer+length)
- *                            with checked accessors. Raw pointer arithmetic
- *                            appears only inside bs_span itself.
- *
- *   5. Minimal libc.       memcpy, memcmp and memset, and nothing else --
- *                            no stdio, no locale, no str* family, no floating
- *                            point. Some toolchains lower memset(p, 0, n) to
- *                            bzero, so an embedding target provides one or
- *                            the other. Checked on the compiled object by
- *                            tools/check_invariants.py, not asserted.
- *
- * Invariants 1-3 are the first three rules of the JPL "Power of Ten"; here
- * they are not imposed from outside, they are what the Biscuit threat model
- * demands anyway.
- *
- * ---------------------------------------------------------------------------
- * What this is not
- * ---------------------------------------------------------------------------
- * This library is memory-unsafe in the sense that any C library is: the
- * guarantees above remove whole bug classes but not all of them. The residual
- * risk is spatial safety, and it is addressed by evidence rather than by
- * assertion -- sanitizers, continuous fuzzing and bounded model checking of
- * the wire decoder. The numbers are in SECURITY.md. Read them before trusting
- * this with anything.
+ * Experimental. Read SECURITY.md before integrating this header.
  */
 
 #ifndef BISCUITS_H_INCLUDED

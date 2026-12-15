@@ -414,7 +414,8 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
       bs_span word;
       if (bs_span_slice(l->src, start, name_end - start, &word) &&
           (bs_span_eq(word, bs_span_make("ed25519", 7U)) ||
-           bs_span_eq(word, bs_span_make("secp256r1", 9U)))) {
+           bs_span_eq(word, bs_span_make("secp256r1", 9U)) ||
+           bs_span_eq(word, bs_span_make("secp384r1", 9U)))) {
         l->pos++;
         while (bs_span_at(l->src, l->pos, &c) && bs_hex_digit(c, &d)) {
           l->pos++;

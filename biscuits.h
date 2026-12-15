@@ -20,47 +20,16 @@
  * ---------------------------------------------------------------------------
  * Design invariants
  * ---------------------------------------------------------------------------
- * These are not aspirations. Each one is enforced by a CI job, and breaking
- * one is a build failure, not a review comment. See docs/SAFETY.md.
+ * The host supplies storage and owns the lifetime of borrowed input.
+ * A reset invalidates all arena views. Check return values before reading
+ * results. Only BS_OK and BS_VERDICT_ALLOW together grant access.
  *
- *   1. No allocation.        The library never calls malloc. All memory comes
- *                            from a caller-provided buffer via bs_arena, which
- *                            bump-allocates and is never freed piecewise. This
- *                            makes use-after-free and double-free unreachable
- *                            by construction, not by discipline.
+ * The library uses explicit stacks, bounded pools, checked byte accessors
+ * and a limited C runtime. Review work limits and aliasing separately.
+ * Host callbacks and cryptographic providers have their own resource costs.
+ * See docs/SAFETY.md for the checks and their limits.
  *
- *   2. No recursion.         Nested structures (sets, arrays, maps, closures)
- *                            are walked with an explicit, bounded stack. Stack
- *                            depth is therefore a compile-time constant.
- *
- *   3. Bounded loops.        Every loop has a static or caller-supplied upper
- *                            bound. Datalog evaluation is governed by explicit
- *                            fact/iteration limits from the specification.
- *
- *   4. No pointer arithmetic. Byte ranges are bs_span values (pointer+length)
- *                            with checked accessors. Raw pointer arithmetic
- *                            appears only inside bs_span itself.
- *
- *   5. Minimal libc.       memcpy, memcmp and memset, and nothing else --
- *                            no stdio, no locale, no str* family, no floating
- *                            point. Some toolchains lower memset(p, 0, n) to
- *                            bzero, so an embedding target provides one or
- *                            the other. Checked on the compiled object by
- *                            tools/check_invariants.py, not asserted.
- *
- * Invariants 1-3 are the first three rules of the JPL "Power of Ten"; here
- * they are not imposed from outside, they are what the Biscuit threat model
- * demands anyway.
- *
- * ---------------------------------------------------------------------------
- * What this is not
- * ---------------------------------------------------------------------------
- * This library is memory-unsafe in the sense that any C library is: the
- * guarantees above remove whole bug classes but not all of them. The residual
- * risk is spatial safety, and it is addressed by evidence rather than by
- * assertion -- sanitizers, continuous fuzzing and bounded model checking of
- * the wire decoder. The numbers are in SECURITY.md. Read them before trusting
- * this with anything.
+ * Experimental. Read SECURITY.md before integrating this header.
  */
 
 #ifndef BISCUITS_H_INCLUDED
@@ -198,12 +167,13 @@ extern "C" {
  * needs them whether or not the bundled verifier is compiled in.
  * ------------------------------------------------------------------------ */
 
-/* Ed25519 keys are compressed Edwards points; secp256r1 keys are compressed
+/* Ed25519 keys are compressed Edwards points; ECDSA keys are compressed
  * SEC1 points, whose leading byte must be 0x02 or 0x03. */
 #define BS_ED25519_PUBKEY_LEN 32U
 #define BS_ED25519_SIG_LEN 64U
 #define BS_ED25519_SECRET_LEN 32U
 #define BS_SECP256R1_PUBKEY_LEN 33U
+#define BS_SECP384R1_PUBKEY_LEN 49U
 
 /* The most pieces any signature payload is built from: a version-1 block
  * signature over a third-party block, which is markers, version, data,
@@ -221,14 +191,14 @@ extern "C" {
 #define BS_VERSION_MAJOR 0
 #define BS_VERSION_MINOR 1
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.1.0-dev"
+#define BS_VERSION_STRING "0.1.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
  *
- * Every fallible entry point returns a bs_status. There is no errno, no
- * out-of-band error state and no partially-constructed value handed back on
- * failure: on anything other than BS_OK, output parameters are untouched.
+ * Only use results after success. An error can leave outputs and mutable
+ * state partially populated unless a function explicitly says otherwise.
+ * Discard a failed evaluation and reset its arena before starting another.
  * ------------------------------------------------------------------------ */
 
 typedef enum bs_status {
@@ -305,14 +275,9 @@ BS_API BS_MUST_USE int bs_take_bytes(bs_cursor *c, size_t n, bs_span *out);
 /* ---------------------------------------------------------------------------
  * Arena
  *
- * All memory used by this library comes from one caller-provided buffer.
- * There is no free: the arena is reset or discarded as a whole. Use-after-free
- * and double-free are therefore not bugs this code can express (invariant 1).
- *
- * Exhaustion is sticky. Once an allocation fails the arena stays failed, so a
- * long chain of allocations can be written without a branch after each one and
- * checked once at the end. Forgetting that final check cannot corrupt memory:
- * every failed allocation returns NULL, and NULL is never written through.
+ * The caller provides working storage. Keep it separate from borrowed input.
+ * Reset invalidates all allocations, preserves the peak and does not erase
+ * bytes. Check every allocation before use. Failure is sticky until reset.
  * ------------------------------------------------------------------------ */
 
 typedef struct bs_arena {
@@ -323,8 +288,7 @@ typedef struct bs_arena {
   int failed;  /* sticky exhaustion flag */
 } bs_arena;
 
-/* Widest scalar this library ever stores. No floating point (invariant 5),
- * so no long double, and the alignment stays 8 on every target we support. */
+/* Storage alignment budget for the library's scalar and pointer types. */
 typedef union bs_max_align {
   long long ll;
   void *p;
@@ -333,8 +297,8 @@ typedef union bs_max_align {
 
 #define BS_ALIGN_MAX (sizeof(bs_max_align))
 
-/* buf may be NULL only if cap is 0, which yields an arena that fails every
- * allocation -- useful for measuring how much memory a workload would need.
+/* buf may be NULL only if cap is 0, which yields an empty arena.
+ * Peak usage only measures successful reservations.
  *
  * A misaligned buffer is accepted: the leading pad is absorbed and the usable
  * capacity shrinks accordingly, so carving an arena out of a larger buffer is
@@ -370,6 +334,7 @@ BS_API BS_MUST_USE int bs_arena_failed(const bs_arena *a);
 typedef enum bs_alg {
   BS_ALG_ED25519 = 0,
   BS_ALG_SECP256R1 = 1,
+  BS_ALG_SECP384R1 = 2,
 } bs_alg;
 
 typedef struct bs_public_key {
@@ -489,10 +454,10 @@ BS_API BS_MUST_USE bs_status bs_term_print(bs_writer *w, const bs_symbols *sym,
 /* ---------------------------------------------------------------------------
  * Token-wide tables
  *
- * Symbols and public keys are referenced by index, and the indices span the
- * whole token: each block's arrays are appended in block order, authority
- * first. So they cannot be read one block at a time -- the tables are built
- * once from the parsed token, then every block is read against them.
+ * Each ordinary block can reference its own symbols and public keys and
+ * those of earlier ordinary blocks. bs_tables_build checks these references
+ * before publishing the combined tables. For each third-party block call
+ * bs_tables_build_block separately to validate and use its private tables.
  *
  * Like bs_token, these borrow: the spans point into the token's own bytes,
  * and only the two index arrays come from the arena.
@@ -548,12 +513,7 @@ BS_API BS_MUST_USE bs_status bs_check_print(bs_writer *w, bs_arena *a,
                                             const bs_tables *tab,
                                             bs_span check);
 
-/* Render a whole block as Datalog source: facts, then rules, then checks.
- *
- * `block` is the serialized Block message, which is what bs_signed_block
- * carries. Returns BS_ERR_UNSUPPORTED for a block-level scope: no sample in
- * the specification carries one, so its printed form cannot be confirmed, and
- * guessing would produce output that disagrees with every other reader. */
+/* Render the block scope, facts, rules and checks as Datalog source. */
 BS_API BS_MUST_USE bs_status bs_block_print(bs_writer *w, bs_arena *a,
                                             const bs_tables *tab,
                                             bs_span block);
@@ -601,8 +561,7 @@ BS_API BS_MUST_USE bs_status bs_token_verify(const bs_token *t,
  *   - Comparing two facts is comparing two runs of a pool, which is what the
  *     fixpoint loop does more than anything else.
  *   - An index is stable when a pool is refilled; a pointer is not.
- *   - There is nothing to free, which is the whole arena story, and nothing
- *     that can dangle.
+ *   - Reset invalidates all pools together. Input spans remain borrowed.
  *
  * The cost is that reading this code means holding "index into which pool?"
  * in your head. The pools are named for what they hold, and every index field
@@ -914,9 +873,8 @@ typedef struct bs_limits {
  * bs_arena_peak() against your own traffic. */
 BS_API BS_MUST_USE bs_limits bs_limits_default(void);
 
-/* Reserve the pools from the arena. Everything the evaluator will need is
- * allocated here and never grown, so an arena that survives this call is an
- * arena that cannot run out later. */
+/* Reserve fixed-capacity pools. Later steps still need arena space for
+ * temporary work and diagnostics. The world borrows tab. */
 BS_API BS_MUST_USE bs_status bs_world_init(bs_world *w, bs_arena *a,
                                            const bs_tables *tab,
                                            size_t block_count,
@@ -969,20 +927,6 @@ BS_API BS_MUST_USE bs_status bs_expr_evaluate(bs_world *w, bs_symtab *syms,
  * Evaluation
  * ------------------------------------------------------------------------ */
 
-/* Run every rule to a fixpoint, appending what they derive.
- *
- * Bounded by iterations rather than by time, as the specification's own run
- * limits are: a token cannot buy itself an unbounded evaluation, and reaching
- * the bound is BS_ERR_LIMIT rather than a hang. Pass 0 for the default. */
-/* Parse Datalog source into the world.
- *
- * `block` is which block the statements belong to, or BS_MAX_BLOCKS for the
- * authorizer, which sits outside the chain: it trusts the authority and
- * itself, and its facts carry BS_ORIGIN_AUTHORIZER.
- *
- * `token` and `tables` are needed only to resolve a `trusting ed25519/...`
- * annotation to the blocks that key signed; both may be NULL when the source
- * names no public key. */
 /* Register the external calls a token may reach. The array is borrowed and
  * must outlive the world. Names are interned with bs_symtab_intern, so
  * register after the symbol table exists and before evaluating. */
@@ -990,6 +934,9 @@ BS_API BS_MUST_USE bs_status bs_world_set_externs(bs_world *w,
                                                   const bs_extern *externs,
                                                   size_t count);
 
+/* Parse borrowed Datalog source into a block or the authorizer (BS_MAX_BLOCKS).
+ * Keep the source alive through evaluation and diagnostic rendering. Supply
+ * token and tab to resolve public key scopes. */
 BS_API BS_MUST_USE bs_status bs_world_parse(bs_world *w, bs_symtab *syms,
                                             bs_arena *a, bs_span source,
                                             size_t block, const bs_token *token,
@@ -1026,7 +973,7 @@ typedef struct bs_verdict {
  * the policy will authorize a token whose checks all failed.
  *
  * The verdict's `failed` array is allocated from `a` and lives as long as the
- * arena does. */
+ * arena does. Its source spans also borrow the token or policy text. */
 BS_API BS_MUST_USE bs_status bs_authorize(bs_world *w, bs_symtab *syms,
                                           bs_arena *a, size_t max_iterations,
                                           bs_verdict *out);
@@ -1036,6 +983,7 @@ BS_API BS_MUST_USE bs_status bs_failed_check_print(bs_writer *wr, bs_arena *a,
                                                    const bs_tables *tab,
                                                    const bs_failed_check *f);
 
+/* Derive facts up to the iteration limit. Zero selects the default. */
 BS_API BS_MUST_USE bs_status bs_world_run(bs_world *w, bs_symtab *syms,
                                           bs_arena *a, size_t max_iterations);
 
@@ -1382,22 +1330,7 @@ BS_API void *bs_arena_array(bs_arena *a, size_t n, size_t size, size_t align) {
   return p;
 }
 
-/* A scoped rewind, for scratch that is provably dead.
- *
- * This is not free() and it does not weaken invariant 1: nothing is ever
- * released individually, and no object outlives the arena. What it allows is
- * a function to give back memory it allocated and finished with, before
- * returning -- a stack discipline, not a heap one.
- *
- * The rule for using it is narrow, and there is exactly one caller: nothing
- * allocated after the mark may still be reachable when the rewind happens.
- * The expression printer qualifies because its node array and traversal stack
- * are dead the moment the rendering is written, and nothing it publishes
- * points into them.
- *
- * Without this, a block with many expressions accumulates scratch it will
- * never touch again, and a caller sizing an arena from one expression finds
- * it too small for ten. */
+/* Rewind only after all views allocated since the mark are dead. */
 static size_t bs_arena_mark(const bs_arena *a) {
   return (a == NULL) ? 0U : a->off;
 }
@@ -1451,15 +1384,17 @@ BS_API int bs_arena_failed(const bs_arena *a) {
  *
  * Writing new curve arithmetic for a project whose selling point is that it
  * can be audited would be a strange way to spend the trust. This is a
- * reviewed implementation, used as-is.
+ * reviewed implementation with the changes listed below.
  *
- * Two changes were made, both mechanical and both necessary for a header:
+ * Local changes:
  *
  *   1. Every symbol is prefixed bs_na_ and made static. Upstream declares
  *      file-scope identifiers named A, D, I, K, L, M, R, S, X, Y, Z, u8 and
  *      gf; in a header that a consumer includes, those are a collision
  *      waiting to happen.
  *   2. The `sv` and `FOR` macros are expanded or renamed, for the same reason.
+ *   3. Scale signed carries by multiplication. Left-shifting a negative
+ *      carry is undefined in C99, including in otherwise valid signatures.
  *
  * The extraction is checked against the RFC 8032 test vectors in
  * tests/unit/test_crypto.c, including rejection cases. If a rename had broken
@@ -1470,9 +1405,7 @@ BS_API int bs_arena_failed(const bs_arena *a) {
  * Upstream's crypto_sign_open requires the caller to hand it one buffer
  * holding signature followed by message, and copies the message out again --
  * two allocations proportional to the input, in a library whose first
- * invariant is that it never allocates. The arithmetic it calls is unchanged;
- * only the order of the calls and the shape of the buffers differ, and the
- * RFC 8032 vectors check the result.
+ * invariant is that it never allocates. The RFC 8032 vectors check the result.
  *
  * This code is held to upstream's style, not to this project's: reformatting
  * vendored cryptography to look tidier is how bugs get introduced. It is
@@ -1565,7 +1498,7 @@ static void bs_na_car25519(bs_na_gf o)
     o[i]+=(1LL<<16);
     c=o[i]>>16;
     o[(i+1)*(i<15)]+=c-1+37*(c-1)*(i==15);
-    o[i]-=c<<16;
+    o[i]-=c*65536LL;
   }
 }
 
@@ -1836,7 +1769,7 @@ static void bs_na_modL(bs_na_u8 *r,bs_na_i64 x[64])
     for (j = i - 32;j < i - 12;++j) {
       x[j] += carry - 16 * x[i] * bs_na_L[j - (i - 32)];
       carry = (x[j] + 128) >> 8;
-      x[j] -= carry << 8;
+      x[j] -= carry * 256LL;
     }
     x[j] += carry;
     x[i] = 0;
@@ -2828,7 +2761,9 @@ static bs_status bs_pb_pubkey(bs_span in, bs_public_key *out) {
     }
     break;
   case (uint64_t)BS_ALG_SECP256R1:
-    if (key.n != BS_SECP256R1_PUBKEY_LEN ||
+  case (uint64_t)BS_ALG_SECP384R1:
+    if (key.n != (alg == BS_ALG_SECP256R1 ? BS_SECP256R1_PUBKEY_LEN
+                                          : BS_SECP384R1_PUBKEY_LEN) ||
         (key.p[0] != 0x02U && key.p[0] != 0x03U)) {
       return BS_ERR_MALFORMED;
     }
@@ -3896,6 +3831,10 @@ static int bs_pubkey_eq(const bs_public_key *x, const bs_public_key *y) {
   return x->alg == y->alg && bs_span_eq(x->key, y->key);
 }
 
+/* Defined after the expression and rule field numbers. */
+static bs_status bs_block_references(bs_span block, size_t symbols,
+                                     size_t keys);
+
 /* Collect the symbol and public-key tables from a run of blocks.
  *
  * `skip_external` reproduces the rule in the specification's reference
@@ -3920,10 +3859,7 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
    * the point of use would hide that. */
   bs_span *sym_slots = NULL;
 
-  out->symbols.entries = NULL;
-  out->symbols.count = 0;
-  out->public_keys = NULL;
-  out->public_key_count = 0;
+  bs_public_key *key_slots = NULL;
 
   for (block = 0; block < block_count; block++) {
     size_t n;
@@ -3955,9 +3891,9 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
     }
   }
   if (total_keys != 0U) {
-    out->public_keys = (bs_public_key *)bs_arena_array(
+    key_slots = (bs_public_key *)bs_arena_array(
         a, total_keys, sizeof(bs_public_key), BS_ALIGN_MAX);
-    if (out->public_keys == NULL) {
+    if (key_slots == NULL) {
       return BS_ERR_NOMEM;
     }
   }
@@ -3994,19 +3930,27 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
         if (st != BS_OK) {
           return st;
         }
-        for (seen = 0; seen < key_at && out->public_keys != NULL; seen++) {
-          if (bs_pubkey_eq(&out->public_keys[seen], &key)) {
+        for (seen = 0; seen < key_at && key_slots != NULL; seen++) {
+          if (bs_pubkey_eq(&key_slots[seen], &key)) {
             duplicate = 1;
             break;
           }
         }
         if (!duplicate) {
-          if (out->public_keys == NULL || key_at >= total_keys) {
+          if (key_slots == NULL || key_at >= total_keys) {
             return BS_ERR_MALFORMED;
           }
-          out->public_keys[key_at] = key;
+          key_slots[key_at] = key;
           key_at++;
         }
+      }
+    }
+    /* A later block cannot supply a missing symbol or scope key. Collect
+     * the entire current block first, regardless of protobuf field order. */
+    {
+      bs_status st = bs_block_references(blocks[block].block, sym_at, key_at);
+      if (st != BS_OK) {
+        return st;
       }
     }
   }
@@ -4015,6 +3959,7 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
   BS_ASSERT(key_at <= total_keys); /* duplicates were folded away */
   out->symbols.entries = sym_slots;
   out->symbols.count = total_symbols;
+  out->public_keys = key_slots;
   /* key_at, not total_keys: the count is of distinct keys actually written,
    * and duplicates were folded away. Publishing the pre-deduplication figure
    * would make scope indices in the gap resolve to zeroed entries and render
@@ -4069,6 +4014,9 @@ static bs_status bs_print_public_key(bs_writer *w, const bs_public_key *k) {
     break;
   case BS_ALG_SECP256R1:
     BS_PUT_LIT(w, "secp256r1/");
+    break;
+  case BS_ALG_SECP384R1:
+    BS_PUT_LIT(w, "secp384r1/");
     break;
   default:
     return BS_ERR_MALFORMED;
@@ -5026,6 +4974,121 @@ BS_API bs_status bs_block_print(bs_writer *w, bs_arena *a, const bs_tables *tab,
   }
 
   return bs_writer_overflow(w) ? BS_ERR_NOMEM : BS_OK;
+}
+
+/* Check reference visibility while the table builder still knows the
+ * prefix available to each block. Follow only fields that can lead to
+ * indices. Opaque bytes, strings and unknown fields are never traversed.
+ * This is independent of formatting and of the evaluator's pool sizes. */
+static bs_status bs_block_references(bs_span block, size_t symbols,
+                                     size_t keys) {
+  enum {
+    REF_SKIP,
+    REF_SYMBOL,
+    REF_KEY,
+    REF_BLOCK,
+    REF_FACT,
+    REF_CHECK,
+    REF_RULE,
+    REF_SCOPE,
+    REF_PRED,
+    REF_EXPR,
+    REF_OP,
+    REF_CALL,
+    REF_CLOSURE,
+    REF_TERM,
+    REF_LIST,
+    REF_MAP,
+    REF_ENTRY,
+    REF_MAPKEY
+  };
+  static const uint8_t fields[][BS_F_TERM_MAP + 1U] = {
+      [REF_BLOCK] = {[BS_F_BLOCK_FACTS] = REF_FACT,
+                     [BS_F_BLOCK_RULES] = REF_RULE,
+                     [BS_F_BLOCK_CHECKS] = REF_CHECK,
+                     [BS_F_BLOCK_SCOPE] = REF_SCOPE},
+      [REF_FACT] = {[BS_F_FACT_PREDICATE] = REF_PRED},
+      [REF_CHECK] = {[BS_F_CHECK_QUERIES] = REF_RULE},
+      [REF_RULE] = {[BS_F_RULE_HEAD] = REF_PRED,
+                    [BS_F_RULE_BODY] = REF_PRED,
+                    [BS_F_RULE_EXPRESSIONS] = REF_EXPR,
+                    [BS_F_RULE_SCOPE] = REF_SCOPE},
+      [REF_SCOPE] = {[BS_F_SCOPE_PUBLIC_KEY] = REF_KEY},
+      [REF_PRED] = {[BS_F_PREDICATE_NAME] = REF_SYMBOL,
+                    [BS_F_PREDICATE_TERMS] = REF_TERM},
+      [REF_EXPR] = {[BS_F_EXPR_OPS] = REF_OP},
+      [REF_OP] = {[BS_F_OP_VALUE] = REF_TERM,
+                  [BS_F_OP_UNARY] = REF_CALL,
+                  [BS_F_OP_BINARY] = REF_CALL,
+                  [BS_F_OP_CLOSURE] = REF_CLOSURE},
+      [REF_CALL] = {[BS_F_OPFFI] = REF_SYMBOL},
+      [REF_CLOSURE] = {[BS_F_CLOSURE_PARAMS] = REF_SYMBOL,
+                       [BS_F_CLOSURE_OPS] = REF_OP},
+      [REF_TERM] = {[BS_F_TERM_VARIABLE] = REF_SYMBOL,
+                    [BS_F_TERM_STRING] = REF_SYMBOL,
+                    [BS_F_TERM_SET] = REF_LIST,
+                    [BS_F_TERM_ARRAY] = REF_LIST,
+                    [BS_F_TERM_MAP] = REF_MAP},
+      [REF_LIST] = {[1] = REF_TERM},
+      [REF_MAP] = {[1] = REF_ENTRY},
+      [REF_ENTRY] = {[BS_F_MAPENTRY_KEY] = REF_MAPKEY,
+                     [BS_F_MAPENTRY_VALUE] = REF_TERM},
+      [REF_MAPKEY] = {[BS_F_MAPKEY_STRING] = REF_SYMBOL},
+  };
+  /* Up to two messages per nested closure and three per nested map,
+   * plus the path from the block to the outermost expression and term. */
+  struct {
+    bs_cursor cursor;
+    uint8_t kind;
+  } stack[8U + 5U * BS_MAX_DEPTH];
+  size_t depth = 1U;
+
+  stack[0].cursor = bs_cursor_make(block);
+  stack[0].kind = REF_BLOCK;
+  while (depth > 0U) {
+    bs_cursor *c = &stack[depth - 1U].cursor;
+    bs_pb_field f;
+    uint8_t next;
+    if (bs_cursor_done(c)) {
+      depth--;
+      continue;
+    }
+    if (!bs_pb_next(c, &f)) {
+      return BS_ERR_MALFORMED;
+    }
+    if (f.number > BS_F_TERM_MAP) {
+      continue;
+    }
+    next = fields[stack[depth - 1U].kind][f.number];
+    if (next == REF_SKIP) {
+      continue;
+    }
+    if (next == REF_SYMBOL || next == REF_KEY) {
+      uint64_t id = f.varint;
+      if (f.wire != BS_PB_VARINT) {
+        return BS_ERR_MALFORMED;
+      }
+      if (next == REF_KEY) {
+        if (id >= keys) {
+          return BS_ERR_MALFORMED;
+        }
+      } else if (id < BS_SYMBOL_OFFSET ? id >= BS_DEFAULT_SYMBOL_COUNT
+                                       : id - BS_SYMBOL_OFFSET >= symbols) {
+        return BS_ERR_MALFORMED;
+      }
+      continue;
+    }
+    if (f.wire != BS_PB_BYTES) {
+      return BS_ERR_MALFORMED;
+    }
+    if (depth >= sizeof stack / sizeof stack[0]) {
+      return BS_ERR_DEPTH;
+    }
+    stack[depth].cursor = bs_cursor_make(f.bytes);
+    stack[depth].kind = next;
+    depth++;
+  }
+  return BS_OK;
 }
 
 /* ===========================================================================
@@ -9359,7 +9422,8 @@ static bs_status bs_lex_next(bs_lexer *l, bs_token_t *t) {
       bs_span word;
       if (bs_span_slice(l->src, start, name_end - start, &word) &&
           (bs_span_eq(word, bs_span_make("ed25519", 7U)) ||
-           bs_span_eq(word, bs_span_make("secp256r1", 9U)))) {
+           bs_span_eq(word, bs_span_make("secp256r1", 9U)) ||
+           bs_span_eq(word, bs_span_make("secp384r1", 9U)))) {
         l->pos++;
         while (bs_span_at(l->src, l->pos, &c) && bs_hex_digit(c, &d)) {
           l->pos++;
@@ -10565,8 +10629,7 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
     bs_span hex;
 
     /* The token spans the algorithm too, so the digits start after the
-     * slash. Only Ed25519 keys are resolved here; a secp256r1 scope parses
-     * and matches nothing, because no block in this build carries one. */
+     * slash. Only Ed25519 keys are resolved here. ECDSA is unsupported. */
     if (!bs_span_slice(p->tok.text, 0U, 8U, &hex) ||
         !bs_span_eq(hex, bs_span_make("ed25519/", 8U)) ||
         !bs_span_slice(p->tok.text, 8U, p->tok.text.n - 8U, &hex)) {

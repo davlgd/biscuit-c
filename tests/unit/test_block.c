@@ -625,6 +625,46 @@ static void put_fact_block(buf *w, uint64_t name, const buf *terms) {
   put_bytes(w, BS_F_BLOCK_FACTS, fact.b, fact.n);
 }
 
+static void test_block_reference_visibility(void) {
+  buf first;
+  buf second;
+  buf terms;
+  buf scope;
+  bs_signed_block blocks[2];
+  bs_token token;
+  bs_tables tables;
+
+  memset(blocks, 0, sizeof blocks);
+  memset(&token, 0, sizeof token);
+  token.blocks = blocks;
+  token.block_count = 2U;
+  terms.n = 0;
+  put_term_string(&terms, BS_F_PREDICATE_TERMS, 1024U);
+  put_fact_block(&first, 4U, &terms);
+  begin_block(&second);
+  put_string_field(&second, BS_F_BLOCK_SYMBOLS, "file");
+  blocks[0].block = span_of(&first);
+  blocks[1].block = span_of(&second);
+  REQUIRE(bs_arena_init(&A, arena_buf, sizeof arena_buf) == BS_OK);
+  CHECK(bs_tables_build(&A, &token, &tables) == BS_ERR_MALFORMED);
+
+  /* Earlier ordinary blocks are visible, but never to a third party. */
+  blocks[0].block = span_of(&second);
+  blocks[1].block = span_of(&first);
+  CHECK(bs_tables_build(&A, &token, &tables) == BS_OK);
+  CHECK(bs_tables_build_block(&A, span_of(&first), &tables) ==
+        BS_ERR_MALFORMED);
+  put_string_field(&first, BS_F_BLOCK_SYMBOLS, "local");
+  CHECK(bs_tables_build_block(&A, span_of(&first), &tables) == BS_OK);
+
+  scope.n = 0;
+  put_tag(&scope, BS_F_SCOPE_PUBLIC_KEY, BS_PB_VARINT);
+  put_varint(&scope, 0U);
+  put_bytes(&first, BS_F_BLOCK_SCOPE, scope.b, scope.n);
+  CHECK(bs_tables_build_block(&A, span_of(&first), &tables) ==
+        BS_ERR_MALFORMED);
+}
+
 /* An encoded container nested `depth` levels deep, as a Term. */
 static void put_nested_array(buf *out, unsigned int depth) {
   buf inner;
@@ -1031,6 +1071,7 @@ static void test_block_version_is_enforced(void) {
 int main(void) {
   tables_for_tests();
   test_symbol_indices_span_the_whole_token();
+  test_block_reference_visibility();
   test_tables_reject_bad_arguments();
   test_predicate_printing();
   test_fact_printing();

@@ -1,234 +1,78 @@
 # biscuits.h
 
-**Biscuit authorization tokens in a single C99 header. Zero dependencies.**
+biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates authorization policies in C. It targets gateways and embedded applications that need offline decisions with a fixed memory budget.
 
-[Biscuit](https://biscuitsec.org) is a bearer token with offline attenuation
-and decentralized verification: a token can be restricted further by anyone
-holding it, without talking to the issuer, and verified by anyone holding the
-root public key. That design is aimed squarely at the edge — gateways, proxies,
-embedded devices, WASM sandboxes.
+You ship one header. The library uses the buffer you provide for working storage and needs no external cryptographic library.
 
-This is a verification core for exactly those places. One file you drop into a
-project. No build system, no code generation, no runtime, no allocator.
+**Experimental.** Use this build for evaluation. It supports Ed25519 verification and Datalog 3.0 through 3.3. It cannot issue or attenuate tokens, verify ECDSA signatures or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
-> **Status: early development.** The foundation layer is in place and tested.
-> Nothing here verifies a token yet. The claims below are tracked as targets
-> with measured numbers, not as marketing. See [Progress](#progress).
+## Requirements
 
-## Usage
+Use a C99 compiler with fixed-width integers and the standard memory functions. The example uses Git and a POSIX shell. Building from the header alone requires neither Python nor a Protobuf compiler.
+
+## Quick start
+
+Run the [authorization example](./examples/authorize.c) with a sealed token from the official sample suite.
+
+```bash
+git clone --recurse-submodules https://github.com/davlgd/biscuits.h.git
+cd biscuits.h
+cc -std=c99 -O2 -I. examples/authorize.c -o authorize
+./authorize
+```
+
+```text
+read file1: allow
+write file1: deny
+```
+
+The issuer granted both operations. A later block restricts the token to reads. The example checks the same token twice, changing only the requested operation.
+
+If the sample is missing, initialize the [specification submodule](./CONTRIBUTING.md#set-up-the-project).
+
+## Installation
+
+Copy [biscuits.h](./biscuits.h) into your project. Define `BISCUITS_IMPLEMENTATION` in exactly one C source file.
 
 ```c
 #define BISCUITS_IMPLEMENTATION
 #include "biscuits.h"
 ```
 
-In exactly one translation unit. Everywhere else, include it plain.
+Include the header normally in other files. Keep the same configuration macros across translation units.
 
-The library never allocates. You hand it a buffer; it bump-allocates from that
-buffer and nothing else:
+## Using the library
 
-```c
-uint8_t scratch[64 * 1024];
-bs_arena arena;
-bs_arena_init(&arena, scratch, sizeof scratch);
-```
+1. Give each concurrent evaluation its own arena and keep the input alive.
+2. Verify the token against a root public key from your application.
+3. Apply your revocation policy and load the token's facts, rules and checks.
+4. Add trusted request facts and policies, then evaluate the decision.
 
-When the work is done the arena is reset or simply goes out of scope. There is
-nothing to free, and `bs_arena_peak()` tells you how large the buffer actually
-needed to be, so you can size it from a real workload instead of guessing.
+Grant access only when `bs_authorize` returns `BS_OK` and the verdict is `BS_VERDICT_ALLOW`. A valid signature alone says nothing about the requested operation.
 
-## Why this exists
+- [Public API and lifetime contracts](./src/20_api.inc)
+- [Memory sizing, error handling and portability](./docs/SAFETY.md)
+- [Test results and compatibility with biscuit-auth 7.0.0](./tests/conformance/README.md)
 
-The reference implementation is [`biscuit-rust`](https://github.com/biscuit-auth/biscuit-rust),
-and it is the canonical one — this project does not compete for that role. But
-its C API builds to a **2.8 MB** stripped shared library (17.7 MB static) from
-a graph of **79 crates**. That is a perfectly reasonable size for a server, and
-an impossible one for an nginx module, a Postgres extension, a Cortex-M
-firmware, or a browser tab.
+## Size
 
-Those three figures are reproducible: `tools/compare.sh` regenerates all of
-them and prints the revision, the toolchain and the target it measured on. A
-project whose argument is *measure, do not assert* has no business quoting
-numbers nobody else can check.
-
-So the gap is not quality, it is reach. `biscuits.h` aims to be the artifact
-you can put where the reference implementation cannot go — and, because a
-single header binds trivially from any language with an FFI, the shared core
-behind several language bindings rather than several independent rewrites that
-drift apart.
-
-## Design invariants
-
-Four of the five are checked by `make invariants`, on the compiled artifact
-rather than on the source — so anything that reaches the shipped object is
-covered, including code introduced through a macro. The fifth is labelled as
-review, because it is not mechanically checkable and pretending otherwise
-would be the kind of claim this table exists to avoid.
-
-| # | Invariant | Why it matters | Enforcement |
-|---|---|---|---|
-| 1 | **No allocation.** All memory comes from a caller-provided arena, never freed piecewise. | Use-after-free and double-free become unreachable by construction — the bug class a borrow checker exists to prevent. | undefined symbols of the compiled object |
-| 2 | **No recursion.** Nested terms and closures are walked with an explicit bounded stack. | Stack depth is a compile-time constant, measured at 6.6 KB for verification and 2.8 KB for printing. Deep nesting returns `BS_ERR_DEPTH`, never a crash. | cycle detection over the compiler's own call graph, plus a measured stack bound |
-| 3 | **Bounded loops.** Every loop has a static or caller-supplied bound. | Datalog evaluation cannot be made to run forever by a hostile token. | review |
-| 4 | **Pointer arithmetic is confined** to an enumerated set of accessors. | When a fuzzer finds an out-of-bounds read, the set of places it can have come from is small enough to read in one sitting. | pinned site list |
-| 5 | **No libc beyond `memcpy`, `memcmp`, `memset`.** | No stdio, no locale, no floating point. Usable in a kernel module or bare metal without a shim. | undefined symbols of the compiled object |
-
-The checker is itself tested against injected violations — direct recursion,
-mutual recursion, and a hidden `malloc` — because a checker that only ever
-passes is worth nothing. Its first run found two real breaches of invariant 5:
-the optimiser had rewritten a hand-written scan for a string terminator into a
-call to `strlen`, and `memset(p, 0, n)` into `bzero`. Neither appears anywhere
-in the source. That is why the check reads symbols instead of grepping code.
-
-Invariants 1–3 are the first three rules of the JPL/NASA
-[Power of Ten](https://spinroot.com/gerard/pdf/P10.pdf). They are not imposed
-from outside: the Biscuit specification's own run limits and nesting rules
-demand them anyway.
-
-## On memory safety
-
-C is not memory-safe, and this project does not pretend otherwise. The honest
-position is that the arena removes the temporal-safety class outright, and the
-residual risk — spatial safety and integer overflow — is answered with
-evidence rather than assertion: sanitizers on every commit, continuous
-fuzzing, and bounded model checking of the wire decoder, which is the only
-code that ever touches attacker-controlled bytes.
-
-Three libFuzzer targets cover the decoder, the printers and the signature
-chain, seeded with the specification's own sample tokens and run on every
-commit. `BS_ASSERT` compiles in for those builds, so the fuzzer hunts violated
-invariants rather than only crashes — see [`fuzz/README.md`](fuzz/README.md).
-
-[`SECURITY.md`](SECURITY.md) carries the current numbers. Read it before
-trusting this with anything.
-
-## Progress
-
-The target is the official conformance suite: 38 test cases shipped with the
-[specification](https://github.com/biscuit-auth/biscuit/tree/main/samples/current),
-each with a binary token and its expected authorization result. It is an
-objective bar — either the number is 36/38 or it is not.
-
-**It is 36/38: every sample token in scope, authorized correctly.** All five
-tiers are green with no failures.
-
-The two ECDSA `secp256r1` cases are out of scope for 1.0 and tracked for 1.1:
-roughly 2000 lines of delicate constant-time crypto for two test cases is the
-wrong trade to make first. Everything else is in scope.
-
-| Component | State |
-|---|---|
-| Arena, spans, cursors | done |
-| Conformance harness | done — 5 tiers, 250 checks over 50 validations |
-| Protobuf wire decoder | done — **48/48** on the decode tier |
-| Token container decoder | done — **43/43** on the revocation-id tier |
-| Output writer and symbol table | done |
-| Term printer | done — recursion-free, depth-bounded |
-| Expression printer | done — opcode stream back to source, closures included |
-| Block and Datalog printer | done — **43/43** on the blocks tier |
-| Ed25519 verification | done — **47/47** on the signatures tier |
-| Base64url | done — strict, with its own fuzz target |
-| Datalog world and pools | done — flat index-addressed pools, reserved once |
-| Symbol interning across blocks | done — third-party blocks unified into one space |
-| Wire to memory loader | done — facts, rules, checks, expressions, closures |
-| Scope resolution | done — trust sets computed at load, not at evaluation |
-| Datalog engine | done — fixpoint, origin subsets, recursion-free joins |
-| Expression evaluator | done — every operator the samples exercise, closures included |
-| Regular expressions | done — Thompson simulation, linear on any input |
-| Datalog lexer and text parser | done — recursion-free, reference precedence |
-| Authorizer | done — **48/48** on the authorize tier |
-| External calls (`extern::`) | done — the mechanism; the host supplies the function |
-| ECDSA secp256r1 | deferred to 1.1 |
-
-All five conformance tiers are green. Every sample token in scope decodes,
-reports byte-identical revocation identifiers, **verifies against the root
-key**, prints back to the exact Datalog source the specification records, and
-**reaches the authorization verdict the specification demands** — including
-which checks failed and why. Expressions, closures, regular expressions,
-third-party blocks, public-key interning, `check all`, `reject if`, external
-calls and trust-scope annotations are all exercised by that number. Sealed tokens,
-truncated chains, reordered blocks and wrong root keys are all rejected.
-
-1173 unit assertions, all sanitizer- and analyser-clean. Measured on the current
-tree — `make metrics` regenerates this block and CI fails if it drifts:
+These figures describe the generated source. Measure the [compiled object and stack](./CONTRIBUTING.md#check-your-change) on your target.
 
 <!-- metrics:begin -->
-```
-header        11015 lines
-object -Os    78736 bytes
+```text
+header        11339 lines
+header       360620 bytes
 ```
 <!-- metrics:end -->
 
-## Cryptography
+## Support
 
-Ed25519 verification is bundled, so the header works on its own. The curve and
-hash arithmetic is vendored from [TweetNaCl](https://tweetnacl.cr.yp.to/) —
-public domain, widely reviewed — reduced to the dependency closure of
-signature verification and nothing else. Every symbol is renamed and made
-static, because upstream declares file-scope identifiers called `A`, `D`, `K`,
-`M`, `u8` and `gf`, which is not something a header should put in your
-translation unit.
+Ask a question or report a bug in [GitHub Issues](https://github.com/davlgd/biscuits.h/issues). For sensitive reports, follow the [private reporting instructions](./SECURITY.md#reporting-a-vulnerability).
 
-What is *not* vendored: the streaming SHA-512 and the twenty lines that
-assemble the verification equation. Upstream's entry point wants one buffer
-holding signature followed by message and copies the message out again — two
-allocations proportional to the input, in a library whose first invariant is
-that it never allocates. The arithmetic it calls is unchanged; only the shape
-of the buffers differs. The RFC 8032 vectors, rejection cases included, are
-what makes that claim checkable.
+## Contributing
 
-If your process already links libsodium, mbedTLS, BearSSL or a platform
-keystore, define `BISCUITS_NO_BUNDLED_CRYPTO` and supply your own verifier:
-the core drops from 35 KB to 25 KB and a reviewer has one copy of the curve
-arithmetic to trust instead of two. `make unbundled` builds that seam on every
-commit, so the option cannot quietly stop working.
-
-Verification needs no entropy. There is no CSPRNG anywhere in the library,
-which is what lets it run on a target that has no source of randomness.
-
-## Building
-
-```sh
-make             # amalgamate, build, test, conformance and invariants
-make conformance # the official spec suite, scored by tier
-make invariants  # the design invariants, checked on the compiled object
-make unbundled   # build without the bundled Ed25519, against your own
-make asan        # AddressSanitizer + UndefinedBehaviorSanitizer
-make lint        # amalgamation, format, clang-tidy, cppcheck, invariants
-make analyze     # clang static analyzer
-make fuzz-smoke  # a short seeded run of every fuzz target
-make stack       # worst-case stack depth, from the compiler's own numbers
-make metrics     # regenerate the size figures in this file
-```
-
-The conformance suite runs through a shim, so the same runner scores any
-Biscuit implementation in any language. See
-[`tests/conformance/README.md`](tests/conformance/README.md).
-
-Development happens in `src/*.inc` fragments; `biscuits.h` is generated by
-`tools/amalgamate.py` and committed. CI fails if the two ever drift.
-
-The optional analysis targets want a real LLVM rather than Apple's:
-`brew install llvm cppcheck cbmc lcov`.
-
-## Layout
-
-```
-biscuits.h            the shipped artifact (generated, committed)
-src/*.inc             development fragments, in amalgamation order
-tools/amalgamate.py   fragments -> header
-tests/unit/           unit tests, TAP output
-tests/conformance/    runner for the official spec samples
-vendor/biscuit-spec/  the specification, pinned as a submodule
-docs/                 design and safety rationale
-```
-
-Clone with `--recurse-submodules`, or run `git submodule update --init
---depth 1` afterwards.
+Read the [contribution guide](./CONTRIBUTING.md) for setup, checks and review. Coding agents should also read [AGENTS.md](./AGENTS.md).
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
-
-The Biscuit specification and its sample suite are the work of the
-[biscuit-auth](https://github.com/biscuit-auth) project, also Apache-2.0.
+biscuits.h uses the [Apache License 2.0](./LICENSE). The [cryptography notes](./SECURITY.md#cryptography) describe the public domain code adapted from TweetNaCl.

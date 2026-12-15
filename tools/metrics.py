@@ -26,7 +26,8 @@ END = "<!-- metrics:end -->"
 
 
 def measure(cc: str, header: pathlib.Path) -> dict:
-    lines = header.read_text().count("\n")
+    data = header.read_bytes()
+    lines = data.count(b"\n")
     with tempfile.TemporaryDirectory() as d:
         tmp = pathlib.Path(d)
         src = tmp / "size.c"
@@ -40,15 +41,17 @@ def measure(cc: str, header: pathlib.Path) -> dict:
             check=True, capture_output=True, text=True,
         )
         size = obj.stat().st_size
-    return {"lines": lines, "object": size}
+    return {"lines": lines, "bytes": len(data), "object": size}
 
 
 def render(m: dict) -> str:
+    # The object varies with the target, compiler and object format. Report it
+    # via make size on each platform. Only pin reproducible source metrics.
     return (
         f"{BEGIN}\n"
-        "```\n"
+        "```text\n"
         f"header       {m['lines']:>6} lines\n"
-        f"object -Os   {m['object']:>6} bytes\n"
+        f"header       {m['bytes']:>6} bytes\n"
         "```\n"
         f"{END}"
     )
@@ -80,13 +83,13 @@ def main() -> int:
 
     if args.write:
         README.write_text(updated)
-        print(f"  METRICS      README.md: {m['lines']} lines, {m['object']} bytes")
+        print(f"  METRICS      README.md: {m['lines']} lines, {m['bytes']} bytes")
         return 0
 
     if updated != text:
         sys.stderr.write(
             "metrics: README.md quotes stale numbers.\n"
-            f"  measured: {m['lines']} lines, {m['object']} bytes\n"
+            f"  measured: {m['lines']} lines, {m['bytes']} bytes\n"
             "  Run 'make metrics' and commit the result.\n"
         )
         return 1

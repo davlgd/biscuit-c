@@ -1027,8 +1027,7 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
     bs_span hex;
 
     /* The token spans the algorithm too, so the digits start after the
-     * slash. Only Ed25519 keys are resolved here; a secp256r1 scope parses
-     * and matches nothing, because no block in this build carries one. */
+     * slash. Only Ed25519 keys are resolved here. ECDSA is unsupported. */
     if (!bs_span_slice(p->tok.text, 0U, 8U, &hex) ||
         !bs_span_eq(hex, bs_span_make("ed25519/", 8U)) ||
         !bs_span_slice(p->tok.text, 8U, p->tok.text.n - 8U, &hex)) {
