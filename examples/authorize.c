@@ -20,7 +20,11 @@ int main(void) {
       "\"write\");"};
   static const char *const operations[] = {"read", "write"};
   static uint8_t input[4096];
+#ifdef BS_TEST_SMALL
+  const size_t capacity = 65536U;
+#else
   const size_t capacity = (size_t)1024U * 1024U;
+#endif
   bs_request request = bs_request_default();
   void *storage;
   size_t n;
@@ -42,11 +46,19 @@ int main(void) {
     return EXIT_FAILURE;
   }
 
+#ifdef BS_REQUIRE_32
+  if (sizeof(void *) != 4U || sizeof(size_t) != 4U) {
+    return EXIT_FAILURE;
+  }
+#endif
   /* The application owns this single allocation across both decisions. */
   storage = malloc(capacity);
   if (storage == NULL) {
     return EXIT_FAILURE;
   }
+#ifdef BS_TEST_SMALL
+  request.limits = bs_limits_small();
+#endif
   request.algorithms = BS_ALLOW_ED25519;
   request.max_token_bytes = sizeof input;
   request.max_blocks = 2U;
@@ -57,6 +69,14 @@ int main(void) {
     bs_decision decision;
     request.authorizer = bs_span_make(policies[i], strlen(policies[i]));
     decision = bs_verify_and_authorize(&request, storage, capacity);
+#ifdef BS_TEST_REPORT
+    (void)fprintf(stderr,
+                  "pointer=%zu align=%zu token=%zu policy=%zu arena=%zu/%zu "
+                  "request=%zu decision=%zu\n",
+                  sizeof(void *), (size_t)BS_ALIGN_MAX, n, request.authorizer.n,
+                  decision.arena_peak, capacity, sizeof request,
+                  sizeof decision);
+#endif
     if (decision.status != BS_OK) {
       (void)fprintf(stderr, "Evaluation failed: %s\n",
                     bs_strstatus(decision.status));

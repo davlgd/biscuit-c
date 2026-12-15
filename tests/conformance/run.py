@@ -17,6 +17,7 @@ of a release gate that only turns green on the last day.
 
 import argparse
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -146,6 +147,7 @@ class Shim:
 
     def __init__(self, path: pathlib.Path):
         self.path = path
+        self.peak = 0
         self.capabilities = frozenset()
 
     def probe(self) -> None:
@@ -185,6 +187,11 @@ class Shim:
         if proc.returncode != 0:
             return {"_shim_error": f"exit {proc.returncode}: {proc.stderr.strip()[:200]}"}
         try:
+            if os.environ.get("SHIM_TRACE") and "--token" in args:
+                hit = re.search(r"^arena_peak=(\d+)$", proc.stderr, re.MULTILINE)
+                if hit is None:
+                    return {"_shim_error": "missing arena measurement"}
+                self.peak = max(self.peak, int(hit.group(1)))
             return json.loads(proc.stdout)
         except json.JSONDecodeError as exc:
             return {"_shim_error": f"invalid JSON: {exc}"}
@@ -388,6 +395,10 @@ def main() -> int:
             report.append({"case": label, "tier": tier,
                            "passed": passed, "detail": detail})
 
+    if os.environ.get("SHIM_TRACE"):
+        print(f"# one-call arena peak {shim.peak} bytes")
+        print(f"# largest token {max((args.samples / t['filename']).stat().st_size for t, _, _ in cases)} bytes")
+        print(f"# longest authorizer {max(len(v['authorizer_code'].encode()) for _, _, v in cases)} bytes")
     print(f"1..{n}")
     print("#")
     print("# tier              pass  fail  skip  unsupported")

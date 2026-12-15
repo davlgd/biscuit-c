@@ -188,9 +188,9 @@ extern "C" {
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 3
+#define BS_VERSION_MINOR 4
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.3.0"
+#define BS_VERSION_STRING "0.4.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -868,6 +868,10 @@ typedef struct bs_limits {
  * room to spare. A starting point, not a recommendation: measure with
  * bs_arena_peak() against your own traffic. */
 BS_API BS_MUST_USE bs_limits bs_limits_default(void);
+
+/* Smaller pools for constrained consumers. The caller still sets the byte,
+ * block and arena limits. Size these against representative workloads. */
+BS_API BS_MUST_USE bs_limits bs_limits_small(void);
 
 /* Reserve fixed-capacity pools. Later steps still need arena space for
  * temporary work and diagnostics. The world borrows tab. */
@@ -5226,6 +5230,20 @@ BS_API bs_limits bs_limits_default(void) {
   l.max_policies = 64U;
   l.max_iterations = 100U;
   l.max_steps = 10000000U;
+  return l;
+}
+
+BS_API bs_limits bs_limits_small(void) {
+  bs_limits l = bs_limits_default();
+  l.max_terms = 320U;
+  l.max_ops = 256U;
+  l.max_exprs = 64U;
+  l.max_preds = 64U;
+  l.max_syms = 64U;
+  l.max_facts = 64U;
+  l.max_rules = 64U;
+  l.max_checks = 64U;
+  l.max_policies = 8U;
   return l;
 }
 

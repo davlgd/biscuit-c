@@ -46,6 +46,21 @@ jobs:
         env:
           CC: ${{ matrix.cc }}
 
+  portability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: make profiles CC=clang
+      - run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - run: make example32 CC=gcc
+      - uses: bytecodealliance/actions/wasmtime/setup@9152e710e9f7182e4c29ad218e4f335a7b203613
+        with:
+          version: "51.0.0"
+      - run: pip install ziglang==0.14.1
+      - run: make example-wasm ZIG="python3 -m ziglang"
+
   provider:
     runs-on: ubuntu-latest
     steps:

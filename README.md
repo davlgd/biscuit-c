@@ -59,12 +59,14 @@ The lower-level `bs_authorize` evaluates an already prepared world. Its separate
 
 ## Size
 
+For smaller working buffers, try `bs_limits_small()`. See the [measured profiles](./docs/SAFETY.md#measured-profiles) for pool sizes, peak usage and portability checks.
+
 These figures describe the generated source. Measure the [compiled object and stack](./CONTRIBUTING.md#check-your-change) on your target.
 
 <!-- metrics:begin -->
 ```text
-header        11659 lines
-header       369559 bytes
+header        11677 lines
+header       370047 bytes
 ```
 <!-- metrics:end -->
 

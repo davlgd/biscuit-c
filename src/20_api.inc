@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 3
+#define BS_VERSION_MINOR 4
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.3.0"
+#define BS_VERSION_STRING "0.4.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -683,6 +683,10 @@ typedef struct bs_limits {
  * room to spare. A starting point, not a recommendation: measure with
  * bs_arena_peak() against your own traffic. */
 BS_API BS_MUST_USE bs_limits bs_limits_default(void);
+
+/* Smaller pools for constrained consumers. The caller still sets the byte,
+ * block and arena limits. Size these against representative workloads. */
+BS_API BS_MUST_USE bs_limits bs_limits_small(void);
 
 /* Reserve fixed-capacity pools. Later steps still need arena space for
  * temporary work and diagnostics. The world borrows tab. */

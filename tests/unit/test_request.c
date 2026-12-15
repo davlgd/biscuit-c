@@ -56,6 +56,15 @@ static void test_request(void) {
 #ifdef UINTPTR_MAX
   check_capacity(&r, &storage[1], sizeof storage - 1U, saved.arena_peak);
 #endif
+  r.limits = bs_limits_small();
+  d = bs_verify_and_authorize(&r, storage, 65536U);
+  REQUIRE(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+  CHECK(d.arena_peak < saved.arena_peak);
+  check_capacity(&r, storage, sizeof storage, d.arena_peak);
+#ifdef UINTPTR_MAX
+  check_capacity(&r, &storage[1], sizeof storage - 1U, d.arena_peak);
+#endif
+  r.limits = bs_limits_default();
   r.max_blocks = 2U;
   r.max_token_bytes = n;
   d = bs_verify_and_authorize(&r, storage, sizeof storage);

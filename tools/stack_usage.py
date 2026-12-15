@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Compute the worst-case stack depth of the shipped header.
+"""Estimate the deepest direct call path in an optimized header build.
 
 The library claims a bounded stack, which is what makes it usable on a device
 whose whole stack is a few kilobytes. A claim like that has to be a number, and
 the number has to come from the compiler rather than from reading the code.
 
 Two inputs: `-fstack-usage`, which reports each function's own frame, and the
-call graph from the LLVM IR. The estimate follows direct library calls only. Host
+call graph from the LLVM IR. Compile both at -O2 to account for inlining.
+The estimate follows direct library calls only. Host
 callbacks and provider code require separate budgets.
 
 What it does not include: the caller's own frame, interrupt or signal frames,
@@ -60,7 +61,7 @@ def frames(cc: str, header: pathlib.Path, tmp: pathlib.Path) -> dict:
 
 
 def callgraph(cc: str, header: pathlib.Path, tmp: pathlib.Path) -> dict:
-    ir = build(cc, header, tmp, ["-O0", "-S", "-emit-llvm", "-o", "-"])
+    ir = build(cc, header, tmp, ["-O2", "-S", "-emit-llvm", "-o", "-"])
     graph, current = {}, None
     for line in ir.splitlines():
         m = DEFINE_RE.match(line)

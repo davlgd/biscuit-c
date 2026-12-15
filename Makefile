@@ -207,6 +207,35 @@ provider-reference: provider-full
 	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --bin provider-ref
 	@$(PYTHON) tests/conformance/provider.py $(BUILD)/provider-full $(REF_DIR)/target/debug/provider-ref
 
+# Replay both suites with the same compiler and two different arena budgets.
+.PHONY: profiles example32 example-wasm
+profiles: $(HEADER) samples-v7
+	@set -e; for profile in default small; do \
+	    flags=""; if test "$$profile" = small; then flags=-DBS_TEST_SMALL; fi; \
+	    echo "  PROFILE  $$profile"; \
+	    $(CC) $(CFLAGS_RELEASE) $$flags $(SHIM_SRC) -o $(BUILD)/profile-$$profile; \
+	    for suite in $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples; do \
+	        SHIM_TRACE=1 $(PYTHON) tests/conformance/run.py --ed25519-only --shim $(BUILD)/profile-$$profile --samples $$suite; \
+	    done; \
+	done
+
+ZIG ?= zig
+WASMTIME ?= wasmtime
+example32: $(HEADER) | $(BUILD)
+	@$(CC) --version
+	@set -e; for flags in "" "-DBS_TEST_SMALL"; do \
+	    $(CC) -m32 -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example32; \
+	    $(BUILD)/example32; \
+	done
+
+example-wasm: $(HEADER) | $(BUILD)
+	@$(ZIG) version
+	@$(WASMTIME) --version
+	@set -e; for flags in "" "-DBS_TEST_SMALL"; do \
+	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example.wasm; \
+	    $(WASMTIME) --dir $(SAMPLES) $(BUILD)/example.wasm; \
+	done
+
 # Independent consumer with no project-specific arithmetic or aliasing flags.
 .PHONY: example
 example: $(HEADER) | $(BUILD)
