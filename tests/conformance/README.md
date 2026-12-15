@@ -36,3 +36,7 @@ The adapter prints one JSON object per invocation. A normal rejection exits with
 For evaluation the runner supplies `--token` with a file path, `--root-key` with the hexadecimal public key and `--authorizer-stdin`. The adapter reads the policy from standard input.
 
 On success the result contains `ok` and a policy index. On failure it contains `ok` set to false and an error kind. A decoding failure also reports a decode error. Use `--json` on the runner to save per-case results.
+
+## Cross-checking the public API
+
+For each validation, the shim first calls `bs_verify_and_authorize` with all known algorithm bits enabled. It reuses the same arena storage for the detailed API. The shim fails on a status, decision, policy or failed-check count mismatch. The detailed API supplies the text of failed checks. Set `SHIM_TRACE=1` when invoking the shim directly to print the one-call arena peak on standard error.

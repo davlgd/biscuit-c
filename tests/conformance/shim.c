@@ -59,11 +59,21 @@ static int read_file(const char *path, uint8_t *buf, size_t cap, size_t *len) {
 }
 
 static const char *error_kind(bs_status st);
+static bs_decision checked;
+
+static void compare_error(bs_status st) {
+  if (checked.status != st || checked.kind != BS_DECISION_ERROR) {
+    (void)fprintf(stderr, "API disagreement: %s vs %s\n", bs_strstatus(st),
+                  bs_strstatus(checked.status));
+    exit(EXIT_FAILURE);
+  }
+}
 
 /* A token that never decoded still has a result: it was not authorized, and
  * the reason is that it is not a token. Reporting only the decode failure
  * would leave the authorize tier with nothing to compare. */
 static void emit_decode_error(bs_status st) {
+  compare_error(st);
   (void)printf("{\"decode\":{\"error\":\"%s\"},"
                "\"result\":{\"ok\":false,\"kind\":\"%s\"}}\n",
                bs_strstatus(st), error_kind(st));
@@ -144,6 +154,8 @@ static size_t unhex(const char *h, uint8_t *out, size_t cap) {
  * what the specification says rather than on one language's struct shapes. */
 static const char *error_kind(bs_status st) {
   switch (st) {
+  case BS_ERR_DISABLED:
+    return "disabled";
   case BS_ERR_UNSUPPORTED:
     return "unsupported";
   case BS_ERR_OVERFLOW:
@@ -224,21 +236,18 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
 
   if (bs_symtab_init(&syms, arena, &tab->symbols, lim.max_syms) != BS_OK ||
       bs_world_init(&world, arena, tab, t->block_count, &lim) != BS_OK) {
-    note("init", BS_ERR_NOMEM);
-    emit_result_error("format");
-    return;
+    exit(EXIT_FAILURE);
   }
 
   {
     static bs_extern externs[1];
+    externs[0].fn = extern_test;
+    externs[0].ctx = NULL;
     if (bs_symtab_intern(&syms, bs_span_make("test", 4U), &externs[0].name) !=
             BS_OK ||
         bs_world_set_externs(&world, externs, 1U) != BS_OK) {
-      emit_result_error("format");
-      return;
+      exit(EXIT_FAILURE);
     }
-    externs[0].fn = extern_test;
-    externs[0].ctx = NULL;
   }
 
   /* Facts first, then rules and checks: a rule may only be loaded once the
@@ -249,6 +258,7 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
                              i);
     if (st != BS_OK) {
       note("load_facts", st);
+      compare_error(st);
       emit_result_error(error_kind(st));
       return;
     }
@@ -259,6 +269,7 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
                              t->blocks[i].block, i);
     if (st != BS_OK) {
       note("load_logic", st);
+      compare_error(st);
       emit_result_error(error_kind(st));
       return;
     }
@@ -269,6 +280,7 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
                       (size_t)BS_MAX_BLOCKS, t, tab);
   if (st != BS_OK) {
     note("parse", st);
+    compare_error(st);
     emit_result_error(error_kind(st));
     return;
   }
@@ -276,10 +288,21 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
   st = bs_authorize(&world, &syms, arena, lim.max_iterations, &v);
   if (st != BS_OK) {
     note("authorize", st);
+    compare_error(st);
     emit_result_error(error_kind(st));
     return;
   }
 
+  if (checked.status != BS_OK || checked.failed_count != v.failed_count ||
+      checked.has_policy != v.has_policy ||
+      (v.has_policy && checked.policy != v.policy) ||
+      (v.kind == BS_VERDICT_ALLOW && checked.kind != BS_DECISION_ALLOW) ||
+      (v.kind == BS_VERDICT_DENY && checked.kind != BS_DECISION_DENY) ||
+      (v.kind == BS_VERDICT_NO_POLICY &&
+       checked.kind != BS_DECISION_NO_POLICY)) {
+    (void)fprintf(stderr, "API disagreement on decision\n");
+    exit(EXIT_FAILURE);
+  }
   if (v.kind == (uint8_t)BS_VERDICT_ALLOW) {
     (void)printf(",\"result\":{\"ok\":true,\"policy\":%u}", (unsigned)v.policy);
     return;
@@ -340,6 +363,7 @@ static void emit_token(const bs_token *t, bs_arena *arena) {
 
   if (signature != BS_OK) {
     (void)printf(",\"signatures\":{\"error\":\"%s\"}", bs_strstatus(signature));
+    compare_error(signature);
     emit_result_error(error_kind(signature));
   } else {
     (void)printf(",\"signatures\":\"ok\"");
@@ -406,6 +430,21 @@ int main(int argc, char **argv) {
   if (!read_file(token_path, token_buf, sizeof token_buf, &token_len)) {
     (void)fprintf(stderr, "shim: cannot read %s\n", token_path);
     return 2;
+  }
+
+  {
+    bs_request r = bs_request_default();
+    const bs_function function = {bs_span_make("test", 4U), extern_test, NULL};
+    r.algorithms = BS_ALLOW_ED25519 | BS_ALLOW_P256 | BS_ALLOW_P384;
+    r.root.key = bs_span_make(g_root_key, g_root_key_len);
+    r.token = bs_span_make(token_buf, token_len);
+    r.authorizer = bs_span_make(authorizer_src, authorizer_len);
+    r.functions = &function;
+    r.function_count = 1U;
+    checked = bs_verify_and_authorize(&r, g_arena_buf, sizeof g_arena_buf);
+    if (getenv("SHIM_TRACE") != NULL) {
+      (void)fprintf(stderr, "arena_peak=%zu\n", checked.arena_peak);
+    }
   }
 
   if (bs_arena_init(&arena, g_arena_buf, sizeof g_arena_buf) != BS_OK) {

@@ -22,7 +22,8 @@
  * ---------------------------------------------------------------------------
  * The host supplies storage and owns the lifetime of borrowed input.
  * A reset invalidates all arena views. Check return values before reading
- * results. Only BS_OK and BS_VERDICT_ALLOW together grant access.
+ * results. Require BS_OK with BS_DECISION_ALLOW for bs_verify_and_authorize
+ * or BS_VERDICT_ALLOW for the lower-level bs_authorize.
  *
  * The library uses explicit stacks, bounded pools, checked byte accessors
  * and a limited C runtime. Review work limits and aliasing separately.

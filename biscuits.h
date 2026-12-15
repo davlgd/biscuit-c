@@ -22,7 +22,8 @@
  * ---------------------------------------------------------------------------
  * The host supplies storage and owns the lifetime of borrowed input.
  * A reset invalidates all arena views. Check return values before reading
- * results. Only BS_OK and BS_VERDICT_ALLOW together grant access.
+ * results. Require BS_OK with BS_DECISION_ALLOW for bs_verify_and_authorize
+ * or BS_VERDICT_ALLOW for the lower-level bs_authorize.
  *
  * The library uses explicit stacks, bounded pools, checked byte accessors
  * and a limited C runtime. Review work limits and aliasing separately.
@@ -180,9 +181,9 @@ extern "C" {
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 1
+#define BS_VERSION_MINOR 2
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.1.0"
+#define BS_VERSION_STRING "0.2.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -205,6 +206,7 @@ typedef enum bs_status {
   BS_ERR_UNSUPPORTED, /* well-formed, but this build cannot handle it */
   BS_ERR_SIGNATURE,   /* a signature did not verify */
   BS_ERR_UNBOUND,     /* a rule's head names a variable its body never binds */
+  BS_ERR_DISABLED,    /* algorithm forbidden by application policy */
   BS_STATUS_COUNT,    /* not a status; keep last */
 } bs_status;
 
@@ -708,6 +710,9 @@ typedef struct bs_policy {
  * written with none. Return anything but BS_OK to fail the expression, which
  * is what `try_or` catches.
  *
+ * Keep callback arguments only during a call. Returned or interned strings
+ * must live through the last evaluation or diagnostic using them.
+ *
  * This is the one indirect call in the library, and it is the boundary of two
  * guarantees: the measured worst-case stack covers library frames up to this
  * call, and the no-recursion proof cannot see through it. A callback that
@@ -958,6 +963,64 @@ BS_API BS_MUST_USE bs_status bs_failed_check_print(bs_writer *wr, bs_arena *a,
 BS_API BS_MUST_USE bs_status bs_world_run(bs_world *w, bs_symtab *syms,
                                           bs_arena *a, size_t max_iterations);
 
+#define BS_ALLOW_ED25519 1U
+#define BS_ALLOW_P256 2U
+#define BS_ALLOW_P384 4U
+
+/* Inputs and callback contexts are borrowed for one synchronous call.
+ * The application supplies trusted Datalog and the root key. Never substitute
+ * token contents for these. The first function with a given name wins.
+ * Keep callback-provided strings alive until bs_verify_and_authorize returns.
+ * An empty revocation list skips revocation checks.
+ */
+typedef struct bs_function {
+  bs_span name;
+  bs_extern_fn fn;
+  void *ctx;
+} bs_function;
+
+typedef struct bs_request {
+  unsigned int algorithms; /* BS_ALLOW_* mask. Zero disables every scheme. */
+  unsigned int
+      external_algorithms; /* additional restriction for third parties */
+  size_t max_token_bytes;
+  size_t max_blocks; /* includes the authority */
+  bs_span token;     /* binary */
+  bs_public_key root;
+  bs_span authorizer;
+  bs_limits limits;
+  const bs_span *revoked;
+  size_t revoked_count;
+  const bs_function *functions;
+  size_t function_count;
+} bs_request;
+
+typedef enum bs_decision_kind {
+  BS_DECISION_ERROR = 0,
+  BS_DECISION_DENY,
+  BS_DECISION_NO_POLICY,
+  BS_DECISION_REVOKED,
+  BS_DECISION_ALLOW
+} bs_decision_kind;
+
+typedef struct bs_decision {
+  bs_status status;
+  bs_decision_kind kind;
+  size_t arena_peak; /* successful reservations excluding initial alignment */
+  size_t failed_count;
+  uint32_t policy;
+  uint8_t has_policy;
+} bs_decision;
+
+BS_API BS_MUST_USE bs_request bs_request_default(void);
+
+/* Use separate writable storage. Callbacks must not retain arena views.
+ * Grant only on BS_OK and BS_DECISION_ALLOW. Other results also own their
+ * diagnostics by value. Read policy only if has_policy is set. */
+BS_API BS_MUST_USE bs_decision bs_verify_and_authorize(const bs_request *r,
+                                                       void *storage,
+                                                       size_t capacity);
+
 /* ===========================================================================
  * 30_impl_open.inc
  * ======================================================================== */
@@ -1070,12 +1133,13 @@ BS_API const char *bs_strstatus(bs_status st) {
       "malformed input",
       "nesting too deep",
       "arithmetic overflow",
-      "evaluation limit reached",
+      "configured limit reached",
       "type error",
       "shadowed variable",
       "unsupported by this build",
       "signature verification failed",
       "rule head variable not bound by its body",
+      "algorithm disabled by policy",
   };
   if ((unsigned int)st >= (unsigned int)BS_STATUS_COUNT) {
     return "unknown status";
@@ -2703,7 +2767,26 @@ BS_API bs_status bs_base64url_decode(bs_arena *a, bs_span text, bs_span *out) {
 #define BS_F_PROOF_NEXT_SECRET 1U
 #define BS_F_PROOF_FINAL_SIGNATURE 2U
 
-static bs_status bs_pb_pubkey(bs_span in, bs_public_key *out) {
+#define BS_KNOWN_ALGORITHMS (BS_ALLOW_ED25519 | BS_ALLOW_P256 | BS_ALLOW_P384)
+
+/* The decoder applies policy before dispatching to any signature provider. */
+static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
+  switch (alg) {
+  case BS_ALG_ED25519:
+    return (allowed & BS_ALLOW_ED25519) != 0U ? BS_OK : BS_ERR_DISABLED;
+  case BS_ALG_SECP256R1:
+    return (allowed & BS_ALLOW_P256) != 0U ? BS_ERR_UNSUPPORTED
+                                           : BS_ERR_DISABLED;
+  case BS_ALG_SECP384R1:
+    return (allowed & BS_ALLOW_P384) != 0U ? BS_ERR_UNSUPPORTED
+                                           : BS_ERR_DISABLED;
+  default:
+    return BS_ERR_UNSUPPORTED;
+  }
+}
+
+static bs_status bs_pb_pubkey(bs_span in, bs_public_key *out,
+                              unsigned int allowed) {
   bs_cursor c = bs_cursor_make(in);
   bs_pb_field f;
   int have_alg = 0;
@@ -2740,19 +2823,24 @@ static bs_status bs_pb_pubkey(bs_span in, bs_public_key *out) {
         (key.p[0] != 0x02U && key.p[0] != 0x03U)) {
       return BS_ERR_MALFORMED;
     }
-    /* Recognised, and refused rather than ignored: a token this build cannot
-     * check must never be reported as one it checked. See SECURITY.md. */
-    return BS_ERR_UNSUPPORTED;
+    break;
   default:
     return BS_ERR_MALFORMED;
   }
 
+  {
+    bs_status st = bs_algorithm_status((bs_alg)alg, allowed);
+    if (st != BS_OK) {
+      return st;
+    }
+  }
   out->alg = (bs_alg)alg;
   out->key = key;
   return BS_OK;
 }
 
-static bs_status bs_pb_external_sig(bs_span in, bs_signed_block *out) {
+static bs_status bs_pb_external_sig(bs_span in, bs_signed_block *out,
+                                    unsigned int allowed) {
   bs_cursor c = bs_cursor_make(in);
   bs_pb_field f;
   int have_sig = 0;
@@ -2766,7 +2854,7 @@ static bs_status bs_pb_external_sig(bs_span in, bs_signed_block *out) {
       out->external_signature = f.bytes;
       have_sig = 1;
     } else if (f.number == BS_F_EXTSIG_PUBLIC_KEY && f.wire == BS_PB_BYTES) {
-      bs_status st = bs_pb_pubkey(f.bytes, &out->external_key);
+      bs_status st = bs_pb_pubkey(f.bytes, &out->external_key, allowed);
       if (st != BS_OK) {
         return st;
       }
@@ -2783,7 +2871,8 @@ static bs_status bs_pb_external_sig(bs_span in, bs_signed_block *out) {
 /* `is_authority` gates the rules that apply only to block 0. The decoder
  * cannot infer it: a SignedBlock looks identical wherever it sits. */
 static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
-                                    int is_authority) {
+                                    int is_authority, unsigned int allowed,
+                                    unsigned int external) {
   bs_cursor c = bs_cursor_make(in);
   bs_pb_field f;
   int have_block = 0;
@@ -2813,7 +2902,7 @@ static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
       if (f.wire != BS_PB_BYTES) {
         return BS_ERR_MALFORMED;
       }
-      st = bs_pb_pubkey(f.bytes, &out->next_key);
+      st = bs_pb_pubkey(f.bytes, &out->next_key, allowed);
       if (st != BS_OK) {
         return st;
       }
@@ -2840,7 +2929,7 @@ static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
       if (is_authority) {
         return BS_ERR_MALFORMED;
       }
-      st = bs_pb_external_sig(f.bytes, out);
+      st = bs_pb_external_sig(f.bytes, out, allowed & external);
       if (st != BS_OK) {
         return st;
       }
@@ -2859,17 +2948,8 @@ static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
   if (!have_block || !have_next || !have_sig) {
     return BS_ERR_MALFORMED;
   }
-  /* A block's signature is made with the *previous* block's key, and the
-   * authority's with the root key -- neither of which this function can see.
-   * So this is not a check of the declared algorithm: it is an Ed25519-only
-   * heuristic that happens to be exact while Ed25519 is the only algorithm
-   * this build accepts, since bs_pb_pubkey has already refused every other
-   * one. It also silently constrains the root key to Ed25519, which the
-   * container genuinely cannot observe.
-   *
-   * When secp256r1 lands in 1.1 this must move to the verifier, which knows
-   * the signing key. Until then it is what stops a truncated signature from
-   * reaching the crypto at all. */
+  /* This build only accepts Ed25519 signing keys. The signer of a block
+   * is the root or the previous block's next key. */
   if (out->signature.n != BS_ED25519_SIG_LEN) {
     return BS_ERR_MALFORMED;
   }
@@ -2932,7 +3012,9 @@ static bs_status bs_pb_proof(bs_span in, bs_token *out) {
   return BS_OK;
 }
 
-BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
+static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
+                                  unsigned int allowed, unsigned int external,
+                                  size_t max_blocks) {
   bs_cursor c;
   bs_pb_field f;
   size_t appended = 0;
@@ -3010,7 +3092,7 @@ BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
   if (!bs_size_add(appended, 1U, &total)) {
     return BS_ERR_OVERFLOW;
   }
-  if (total > (size_t)BS_MAX_BLOCKS) {
+  if (total > max_blocks || total > (size_t)BS_MAX_BLOCKS) {
     return BS_ERR_LIMIT;
   }
 
@@ -3025,7 +3107,8 @@ BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
    * the signature chain is verified block by block from the authority
    * outwards, and a reordered token must not verify. */
   {
-    bs_status st = bs_pb_signed_block(authority, &tok.blocks[0], 1);
+    bs_status st =
+        bs_pb_signed_block(authority, &tok.blocks[0], 1, allowed, external);
     if (st != BS_OK) {
       return st;
     }
@@ -3043,7 +3126,8 @@ BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
         return BS_ERR_MALFORMED;
       }
       BS_ASSERT(index < tok.block_count);
-      st = bs_pb_signed_block(f.bytes, &tok.blocks[index], 0);
+      st =
+          bs_pb_signed_block(f.bytes, &tok.blocks[index], 0, allowed, external);
       if (st != BS_OK) {
         return st;
       }
@@ -3063,6 +3147,11 @@ BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
 
   *out = tok;
   return BS_OK;
+}
+
+BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
+  return bs_parse_limited(a, input, out, BS_KNOWN_ALGORITHMS,
+                          BS_KNOWN_ALGORITHMS, BS_MAX_BLOCKS);
 }
 
 BS_API bs_span bs_token_revocation_id(const bs_token *t, size_t index) {
@@ -3873,7 +3962,7 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
         sym_at++;
       } else if (f.number == BS_F_BLOCK_PUBLIC_KEYS) {
         bs_public_key key;
-        bs_status st = bs_pb_pubkey(f.bytes, &key);
+        bs_status st = bs_pb_pubkey(f.bytes, &key, BS_KNOWN_ALGORITHMS);
         size_t seen;
         int duplicate = 0;
         if (st != BS_OK) {
@@ -11274,6 +11363,169 @@ BS_API bs_status bs_failed_check_print(bs_writer *wr, bs_arena *a,
     return bs_writer_overflow(wr) ? BS_ERR_NOMEM : BS_OK;
   }
   return bs_check_print(wr, a, tab, f->src);
+}
+
+/* ===========================================================================
+ * 150_request.inc
+ * ======================================================================== */
+
+/* One request owns its entire arena. No view escapes this call. */
+BS_API bs_request bs_request_default(void) {
+  bs_request r = {0};
+  r.limits = bs_limits_default();
+  r.algorithms = BS_ALLOW_ED25519;
+  r.external_algorithms = BS_KNOWN_ALGORITHMS;
+  r.max_blocks = BS_MAX_BLOCKS;
+  r.max_token_bytes = SIZE_MAX;
+  return r;
+}
+
+static bs_status bs_request_externs(const bs_request *r, bs_world *w,
+                                    bs_symtab *syms, bs_arena *a) {
+  bs_extern *entries;
+  size_t i;
+  if (r->function_count == 0U) {
+    return BS_OK;
+  }
+  entries = (bs_extern *)bs_arena_array(a, r->function_count, sizeof(bs_extern),
+                                        BS_ALIGN_MAX);
+  if (entries == NULL) {
+    return BS_ERR_NOMEM;
+  }
+  for (i = 0; i < r->function_count; i++) {
+    const bs_function *fn = &r->functions[i];
+    bs_status st;
+    if (fn->name.p == NULL || fn->name.n == 0U || fn->fn == NULL) {
+      return BS_ERR_ARGUMENT;
+    }
+    st = bs_symtab_intern(syms, fn->name, &entries[i].name);
+    if (st != BS_OK) {
+      return st;
+    }
+    entries[i].fn = fn->fn;
+    entries[i].ctx = fn->ctx;
+  }
+  return bs_world_set_externs(w, entries, r->function_count);
+}
+
+static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
+                                     bs_decision *out) {
+  bs_token token;
+  bs_tables tables;
+  bs_tables *per_block;
+  bs_symtab syms;
+  bs_world world;
+  bs_verdict v;
+  size_t i;
+  bs_status st;
+  if (r == NULL || r->token.p == NULL || r->authorizer.p == NULL ||
+      r->root.key.p == NULL || (r->revoked_count > 0U && r->revoked == NULL) ||
+      (r->function_count > 0U && r->functions == NULL)) {
+    return BS_ERR_ARGUMENT;
+  }
+  if (((r->algorithms | r->external_algorithms) & ~BS_KNOWN_ALGORITHMS) != 0U) {
+    return BS_ERR_ARGUMENT;
+  }
+  if (r->token.n > r->max_token_bytes || r->max_blocks == 0U) {
+    return BS_ERR_LIMIT;
+  }
+  st = bs_algorithm_status(r->root.alg, r->algorithms);
+  if (st != BS_OK) {
+    return st;
+  }
+  if (r->root.key.n != BS_ED25519_PUBKEY_LEN) {
+    return BS_ERR_ARGUMENT;
+  }
+  st = bs_parse_limited(a, r->token, &token, r->algorithms,
+                        r->external_algorithms, r->max_blocks);
+  if (st != BS_OK) {
+    return st;
+  }
+  st = bs_token_verify(&token, r->root.key);
+  if (st != BS_OK) {
+    return st;
+  }
+  for (i = 0; i < r->revoked_count; i++) {
+    size_t block;
+    if (r->revoked[i].p == NULL || r->revoked[i].n != BS_ED25519_SIG_LEN) {
+      return BS_ERR_ARGUMENT;
+    }
+    for (block = 0; block < token.block_count; block++) {
+      if (bs_span_eq(r->revoked[i], bs_token_revocation_id(&token, block))) {
+        out->kind = BS_DECISION_REVOKED;
+        return BS_OK;
+      }
+    }
+  }
+
+  st = bs_tables_build(a, &token, &tables);
+  if (st != BS_OK) {
+    return st;
+  }
+  per_block = (bs_tables *)bs_arena_array(a, token.block_count,
+                                          sizeof(bs_tables), BS_ALIGN_MAX);
+  if (per_block == NULL) {
+    return BS_ERR_NOMEM;
+  }
+  for (i = 0; i < token.block_count; i++) {
+    if (token.blocks[i].has_external) {
+      st = bs_tables_build_block(a, token.blocks[i].block, &per_block[i]);
+      if (st != BS_OK) {
+        return st;
+      }
+    } else {
+      per_block[i] = tables;
+    }
+  }
+  st = bs_symtab_init(&syms, a, &tables.symbols, r->limits.max_syms);
+  if (st == BS_OK) {
+    st = bs_world_init(&world, a, &tables, token.block_count, &r->limits);
+  }
+  if (st == BS_OK) {
+    st = bs_request_externs(r, &world, &syms, a);
+  }
+  for (i = 0; st == BS_OK && i < token.block_count; i++) {
+    st = bs_world_load_facts(&world, &syms, &per_block[i].symbols,
+                             token.blocks[i].block, i);
+  }
+  for (i = 0; st == BS_OK && i < token.block_count; i++) {
+    st = bs_world_load_logic(&world, &syms, &per_block[i].symbols, &token,
+                             &per_block[i], token.blocks[i].block, i);
+  }
+  if (st == BS_OK) {
+    st = bs_world_parse(&world, &syms, a, r->authorizer, BS_MAX_BLOCKS, &token,
+                        &tables);
+  }
+  if (st == BS_OK) {
+    st = bs_authorize(&world, &syms, a, r->limits.max_iterations, &v);
+  }
+  if (st != BS_OK) {
+    return st;
+  }
+  out->kind = BS_DECISION_DENY;
+  if (v.kind == BS_VERDICT_ALLOW && v.has_policy && v.failed_count == 0U) {
+    out->kind = BS_DECISION_ALLOW;
+  } else if (v.kind == BS_VERDICT_NO_POLICY) {
+    out->kind = BS_DECISION_NO_POLICY;
+  }
+  out->failed_count = v.failed_count;
+  out->has_policy = v.has_policy;
+  if (v.has_policy) {
+    out->policy = v.policy;
+  }
+  return BS_OK;
+}
+
+BS_API bs_decision bs_verify_and_authorize(const bs_request *r, void *storage,
+                                           size_t capacity) {
+  bs_arena arena;
+  bs_decision result = {0};
+  result.status = bs_arena_init(&arena, storage, capacity);
+  if (result.status == BS_OK) {
+    result.status = bs_request_evaluate(r, &arena, &result);
+    result.arena_peak = bs_arena_peak(&arena);
+  }
+  return result;
 }
 
 /* ===========================================================================

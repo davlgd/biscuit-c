@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 1
+#define BS_VERSION_MINOR 2
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.1.0"
+#define BS_VERSION_STRING "0.2.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -28,6 +28,7 @@ typedef enum bs_status {
   BS_ERR_UNSUPPORTED, /* well-formed, but this build cannot handle it */
   BS_ERR_SIGNATURE,   /* a signature did not verify */
   BS_ERR_UNBOUND,     /* a rule's head names a variable its body never binds */
+  BS_ERR_DISABLED,    /* algorithm forbidden by application policy */
   BS_STATUS_COUNT,    /* not a status; keep last */
 } bs_status;
 
@@ -531,6 +532,9 @@ typedef struct bs_policy {
  * written with none. Return anything but BS_OK to fail the expression, which
  * is what `try_or` catches.
  *
+ * Keep callback arguments only during a call. Returned or interned strings
+ * must live through the last evaluation or diagnostic using them.
+ *
  * This is the one indirect call in the library, and it is the boundary of two
  * guarantees: the measured worst-case stack covers library frames up to this
  * call, and the no-recursion proof cannot see through it. A callback that
@@ -780,3 +784,61 @@ BS_API BS_MUST_USE bs_status bs_failed_check_print(bs_writer *wr, bs_arena *a,
 /* Derive facts up to the iteration limit. Zero selects the default. */
 BS_API BS_MUST_USE bs_status bs_world_run(bs_world *w, bs_symtab *syms,
                                           bs_arena *a, size_t max_iterations);
+
+#define BS_ALLOW_ED25519 1U
+#define BS_ALLOW_P256 2U
+#define BS_ALLOW_P384 4U
+
+/* Inputs and callback contexts are borrowed for one synchronous call.
+ * The application supplies trusted Datalog and the root key. Never substitute
+ * token contents for these. The first function with a given name wins.
+ * Keep callback-provided strings alive until bs_verify_and_authorize returns.
+ * An empty revocation list skips revocation checks.
+ */
+typedef struct bs_function {
+  bs_span name;
+  bs_extern_fn fn;
+  void *ctx;
+} bs_function;
+
+typedef struct bs_request {
+  unsigned int algorithms; /* BS_ALLOW_* mask. Zero disables every scheme. */
+  unsigned int
+      external_algorithms; /* additional restriction for third parties */
+  size_t max_token_bytes;
+  size_t max_blocks; /* includes the authority */
+  bs_span token;     /* binary */
+  bs_public_key root;
+  bs_span authorizer;
+  bs_limits limits;
+  const bs_span *revoked;
+  size_t revoked_count;
+  const bs_function *functions;
+  size_t function_count;
+} bs_request;
+
+typedef enum bs_decision_kind {
+  BS_DECISION_ERROR = 0,
+  BS_DECISION_DENY,
+  BS_DECISION_NO_POLICY,
+  BS_DECISION_REVOKED,
+  BS_DECISION_ALLOW
+} bs_decision_kind;
+
+typedef struct bs_decision {
+  bs_status status;
+  bs_decision_kind kind;
+  size_t arena_peak; /* successful reservations excluding initial alignment */
+  size_t failed_count;
+  uint32_t policy;
+  uint8_t has_policy;
+} bs_decision;
+
+BS_API BS_MUST_USE bs_request bs_request_default(void);
+
+/* Use separate writable storage. Callbacks must not retain arena views.
+ * Grant only on BS_OK and BS_DECISION_ALLOW. Other results also own their
+ * diagnostics by value. Read policy only if has_policy is set. */
+BS_API BS_MUST_USE bs_decision bs_verify_and_authorize(const bs_request *r,
+                                                       void *storage,
+                                                       size_t capacity);
