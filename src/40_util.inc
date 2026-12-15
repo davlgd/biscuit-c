@@ -82,7 +82,7 @@ BS_API const char *bs_strstatus(bs_status st) {
   static const char *const names[BS_STATUS_COUNT] = {
       "ok",
       "invalid argument",
-      "arena or pool exhausted",
+      "insufficient storage",
       "malformed input",
       "nesting too deep",
       "arithmetic overflow",

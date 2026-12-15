@@ -14,7 +14,7 @@ Use the initializer functions and named fields. Rebuild all translation units wi
 2. If you already call `bs_verify_and_authorize` from 0.5.0, keep the same request and result handling. The 0.6.0 build rejects zero depth, zero blocks and configurations above the 63-block ceiling. The authority counts as one block.
 3. If you use separate parse, verify and evaluation calls, move trusted facts and policies into `request.authorizer`. Supply a binary token, root algorithm, root key and a revocation list. The request API accepts named external functions. An empty list skips revocation checks.
 4. Set `max_token_bytes`, `max_blocks` and the algorithm mask explicitly for your workload. Measure the [pool and stack budgets](./SAFETY.md#measured-profiles) before reducing buffer sizes.
-5. Compare status codes by name. Diagnostic strings can change. For example, `BS_ERR_NOMEM` covers arena and pool exhaustion.
+5. Compare status codes by name. Diagnostic strings can change. For example, `BS_ERR_NOMEM` covers insufficient arena, pool or output storage.
 6. Read the returned decision by value. Grant only when `status == BS_OK` and `kind == BS_DECISION_ALLOW`. Only inspect the policy index when `has_policy` is set. The lower-level `BS_VERDICT_ALLOW` belongs to a different type and has a different value.
 7. If you need individual failed check texts, keep the detailed API. Enforce verification and revocation separately, retain all borrowed data until rendering is complete and use private tables for third-party blocks.
 

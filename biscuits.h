@@ -209,7 +209,7 @@ extern "C" {
 typedef enum bs_status {
   BS_OK = 0,
   BS_ERR_ARGUMENT,  /* caller passed a null or nonsensical argument */
-  BS_ERR_NOMEM,     /* an arena or typed pool is exhausted */
+  BS_ERR_NOMEM,     /* insufficient storage */
   BS_ERR_MALFORMED, /* input violates the wire format, truncation included */
   BS_ERR_DEPTH,     /* nesting deeper than BS_MAX_DEPTH */
   BS_ERR_OVERFLOW,  /* an arithmetic operation overflowed */
@@ -1161,7 +1161,7 @@ BS_API const char *bs_strstatus(bs_status st) {
   static const char *const names[BS_STATUS_COUNT] = {
       "ok",
       "invalid argument",
-      "arena or pool exhausted",
+      "insufficient storage",
       "malformed input",
       "nesting too deep",
       "arithmetic overflow",

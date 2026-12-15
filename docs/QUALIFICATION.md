@@ -2,7 +2,7 @@
 
 ## 0.6.0 application baseline
 
-The candidate header has SHA-256 `debf31dc122af059dc836a5e825e67fb5662e14386736d15900a8fd3017cee6f`. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) tracks the reviewed revision. The application API retains the 0.5.0 request and decision types. The separate consumer test also checks the configured block and depth bounds. See the [migration guide](./MIGRATION.md).
+The candidate header has SHA-256 `66962ef0558c8c6560f3fdc8d248f35178c51f8cd55e13eb35c2735f8ec0616c`. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) tracks the reviewed revision. The application API retains the 0.5.0 request and decision types. The separate consumer test also checks the configured block and depth bounds. See the [migration guide](./MIGRATION.md).
 
 ## 0.5.0 reference
 

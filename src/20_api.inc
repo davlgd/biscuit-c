@@ -18,7 +18,7 @@
 typedef enum bs_status {
   BS_OK = 0,
   BS_ERR_ARGUMENT,  /* caller passed a null or nonsensical argument */
-  BS_ERR_NOMEM,     /* an arena or typed pool is exhausted */
+  BS_ERR_NOMEM,     /* insufficient storage */
   BS_ERR_MALFORMED, /* input violates the wire format, truncation included */
   BS_ERR_DEPTH,     /* nesting deeper than BS_MAX_DEPTH */
   BS_ERR_OVERFLOW,  /* an arithmetic operation overflowed */
