@@ -23,12 +23,14 @@ static const char *const CAPABILITIES[] = {
     "decode", "revocation_ids", "signatures", "blocks", "authorize", NULL,
 };
 
-/* The arena for one token, and for the whole evaluation. The default limits
- * reserve every pool up front -- 4096 terms, 4096 opcodes, 1024 facts and so
- * on -- so this is sized for those, not for the token. A deployment that
- * knows its own authorizer can pass much smaller limits and use a much
- * smaller arena; this tool cannot know, so it takes the defaults. */
+/* Use identical pool limits in both API paths on each run. */
+#ifdef BS_TEST_SMALL
+static uint8_t g_arena_buf[64 * 1024];
+#define SHIM_LIMITS bs_limits_small
+#else
 static uint8_t g_arena_buf[1024 * 1024];
+#define SHIM_LIMITS bs_limits_default
+#endif
 
 static void emit_capabilities(void) {
   size_t i;
@@ -232,7 +234,7 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
   static bs_symtab syms;
   static char check_buf[8 * 1024];
   bs_verdict v;
-  bs_limits lim = bs_limits_default();
+  bs_limits lim = SHIM_LIMITS();
   bs_status st;
   size_t i;
 
@@ -458,6 +460,7 @@ int main(int argc, char **argv) {
     bs_request r = bs_request_default();
     const bs_function function = {bs_span_make("test", 4U), extern_test, NULL};
     r.algorithms = BS_ALLOW_ED25519 | BS_ALLOW_P256 | BS_ALLOW_P384;
+    r.limits = SHIM_LIMITS();
     r.root.alg = root_alg;
     if (restrict_ed) {
       r.algorithms = BS_ALLOW_ED25519;

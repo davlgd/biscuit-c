@@ -39,9 +39,29 @@ The capacities in `bs_limits` reserve typed pools up front. Lowering a capacity 
 
 On targets with `uintptr_t`, initialization consumes any padding needed to align the base. Otherwise, supply a base aligned to `BS_ALIGN_MAX`. Alignment alone does not establish a C object's effective type. Follow the target compiler's aliasing rules when providing storage. The project build uses `-fno-strict-aliasing`.
 
-### Sample measurements
+### Measured profiles
 
-On macOS arm64 at the [v0.2.0 revision](https://github.com/davlgd/biscuits.h/commit/a6612e0139c1e79bcf8ecc6cfc0316be07aa5aaa) with the default pools, the maximum arena peak for the one-call API was 371,792 bytes across the two [sample suites](../tests/conformance/README.md), including the shim's registered function. The largest binary input was 2,010 bytes and the longest authorizer was 349 bytes. These maxima occurred on different requests. The shim uses a separate 1 MiB scratch buffer. The Clang stack estimate from `make stack` was 7,152 bytes, excluding host frames. These observations are specific to this build.
+Use `request.limits = bs_limits_small()` to reduce pool sizes. This profile reserves 320 terms, 256 operations, 64 each of expressions, predicates, symbols, facts, rules and checks, and 8 policies. Iteration and work limits stay at their defaults. Tight pools can reject valid requests. The default profile is unchanged.
+
+Run `make profiles CC=clang` from the project root. Both profiles replay both [Ed25519 suites](../tests/conformance/README.md) with one registered host function. Each matched 48 and 50 expected decisions respectively. The largest input was 2,010 bytes and the longest authorizer was 349 bytes. These maxima occurred on different requests.
+
+| macOS arm64, Apple Clang 21 at -O2 | Default | Small |
+| --- | ---: | ---: |
+| Scratch buffer | 1,048,576 B | 65,536 B |
+| Peak over either suite | 371,792 B | 55,728 B |
+| Sealed example peak | 358,320 B | 42,256 B |
+| Direct library stack estimate | 6,144 B | 6,144 B |
+
+`make stack` combines compiler frame sizes and a direct call graph at the same optimization level. Both pool configurations use the same compiled functions. Treat this number as an estimate. It excludes host code, interrupt frames and the [optional provider](../providers/README.md). Compiler settings and architecture change it.
+
+### Portability checks
+
+The [example](../examples/authorize.c) reads a 390-byte fixture into a separate 4,096-byte host buffer. The two policy texts occupy 70 and 72 bytes before terminators. Its request and decision occupy 200 and 32 bytes respectively on arm64. Compile with `BS_TEST_REPORT` to print the values and with `BS_TEST_SMALL` to select the reduced pools.
+
+- `make example32 CC=gcc` on Linux requires multilib and executes both binaries on a compatible kernel.
+- `make example-wasm` uses Zig 0.14.1 as the C compiler and Wasmtime 51.0.0 as the runtime. Only the sample directory is preopened.
+
+Both targets check read and write decisions for each profile and report pointer width, arena alignment, input, policy, request, decision and peak. On wasm32-wasi the 4-byte pointer ABI used 8-byte arena alignment, a 104-byte request and a 24-byte decision. The example used 281,836 bytes with defaults and 32,588 bytes with small pools. The CI log records Linux i386 measurements. Neither run covers a physical microcontroller or the full corpus on that target.
 
 ## Handling errors
 

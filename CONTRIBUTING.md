@@ -21,6 +21,8 @@ The default target builds the header and runs the unit, conformance, portable ar
 
 For optional ECDSA checks, follow the [provider build and reference tests](./providers/README.md).
 
+See [memory measurements](./docs/SAFETY.md#measured-profiles) for the profile comparison and the Linux 32-bit and Wasmtime execution checks.
+
 ## Edit the library
 
 Change the fragments in [src](./src/). The [generator](./tools/amalgamate.py) defines their order. A new fragment needs an entry there.
