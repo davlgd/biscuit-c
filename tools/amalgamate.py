@@ -28,6 +28,7 @@ PARTS = [
     "30_impl_open.inc",
     "40_util.inc",
     "45_ed25519.inc",
+    "45_ref10.inc",
     "46_verify.inc",
     "47_chain.inc",
     "50_pb.inc",

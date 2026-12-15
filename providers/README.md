@@ -4,7 +4,7 @@ The default header is self-contained. Enable a provider explicitly and run its t
 
 ## Ed25519 with libsodium
 
-Use [sodium.c](./sodium.c) if you already link libsodium or need a faster Ed25519 backend. Install libsodium development files and pkg-config. Use the same configuration for all translation units. Only the application defines `BISCUITS_IMPLEMENTATION`.
+Use [sodium.c](./sodium.c) if you already link libsodium. For a faster standalone build, see [bundled ref10](../docs/MIGRATION.md#upgrade-from-070-to-080). Install libsodium development files and pkg-config. Use the same configuration for all translation units. Only the application defines `BISCUITS_IMPLEMENTATION`.
 
 ```sh
 mkdir -p build

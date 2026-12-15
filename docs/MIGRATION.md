@@ -2,6 +2,28 @@
 
 Version 0.6.0 established the application API baseline. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) records the exact candidate and review decisions. The project remains experimental. The maintainer will decide when to consider 1.0.
 
+## Upgrade from 0.7.0 to 0.8.0
+
+Replace the header and rebuild all translation units. TweetNaCl remains the default. The application API, pool sizes and algorithm policy are unchanged. To enable the faster standalone implementation, use the same defines throughout your build.
+
+```sh
+cc -std=c99 -O2 -I. -DBISCUITS_REF10 examples/authorize.c -o authorize
+./authorize
+```
+
+| Flags in addition to `BISCUITS_REF10` | Effect |
+| --- | --- |
+| None | Use 51-bit limbs when pointers exceed 32 bits and the compiler exposes 16-byte integers. Otherwise use 25/26-bit limbs. |
+| `BISCUITS_REF10_25` | Force 25/26-bit limbs. |
+| `BISCUITS_REF10_51` | Force 51-bit limbs. Requires compiler support for `__uint128_t` and `__SIZEOF_INT128__ == 16`. |
+| `BISCUITS_REF10_COMPACT` | Omit the large fixed-base table. Use TweetNaCl for deriving the open proof's public key and ref10 for verification. Works with either width. |
+
+All switches are presence flags. Omit a flag to disable it. Ref10 requires 32-bit two's complement `int` with arithmetic signed right shifts. Select at most one explicit width. The build rejects ref10 options without `BISCUITS_REF10` and rejects combining ref10 with `BISCUITS_NO_BUNDLED_CRYPTO`. The external provider remains available separately.
+
+**Compatibility.** Ref10 requires canonical public key encodings and checks the signature point for small order before the verification equation. The historical verifier checks the decoded public key for small order and compares the recomputed signature point. Both enforce scalar canonicality. Identical sample results do not imply identical acceptance for all encodings. Validate representative tokens and rejection behaviour before enabling this profile. A failed verification ends the operation. Never retry a rejected signature with another profile.
+
+The [qualification report](./QUALIFICATION.md#080-standalone-ref10) separates flash, stack and working storage. The existing [tiny settings](./SAFETY.md#tiny-profile) are independent of this choice.
+
 ## Upgrade from 0.6.0 to 0.7.0
 
 Replace the header and rebuild all translation units. Existing requests keep the same defaults and bundled Ed25519 arithmetic. There are two independent opt-ins.

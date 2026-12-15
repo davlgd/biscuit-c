@@ -3,6 +3,8 @@
  *
  * Copyright 2026 davlgd
  * Licensed under the Apache License, Version 2.0. See LICENSE.
+ * Includes public domain TweetNaCl code and optional ISC-licensed
+ * ref10 routines from libsodium. See the notice in 45_ref10.inc.
  *
  * GENERATED FILE -- do not edit. Sources live in src/, assembled by
  * tools/amalgamate.py. Run `make amalgamate` after editing a fragment.

@@ -118,6 +118,16 @@ amalgamate:
 	@$(PYTHON) tools/amalgamate.py --out $(HEADER)
 	@echo "  AMALGAMATE  $(HEADER) ($$(wc -l < $(HEADER) | tr -d ' ') lines)"
 
+# Maintainer-only provenance check. No downloads in the consumer build.
+REF10_ARCHIVE := $(BUILD)/libsodium-1.0.22.tar.gz
+$(REF10_ARCHIVE): | $(BUILD)
+	@curl -fsSL "https://download.libsodium.org/libsodium/releases/libsodium-1.0.22.tar.gz" -o $@.tmp
+	@mv $@.tmp $@
+
+.PHONY: check-ref10
+check-ref10: $(REF10_ARCHIVE)
+	@$(PYTHON) tools/import_ref10.py $<
+
 .PHONY: check-amalgamation
 check-amalgamation:
 	@$(PYTHON) tools/amalgamate.py --check $(HEADER)
@@ -250,7 +260,7 @@ provider-reference: provider-full
 
 # Evaluate the same bytes and Datalog live with the locked Rust reference.
 .PHONY: differential
-differential: provider-reference profiles
+differential: provider-reference profiles ref10-shims
 	@cp tests/conformance/differential.rs $(REF_DIR)/differential.rs
 	@printf '\n[[bin]]\nname="compare-ref"\npath="differential.rs"\n' >> $(REF_DIR)/Cargo.toml
 	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --features serde-types --bin compare-ref
@@ -258,6 +268,22 @@ differential: provider-reference profiles
 
 # The tiny profile also changes scratch limits for the whole implementation.
 TINY_FLAGS := -DBS_TEST_TINY -DBS_PARSE_SCRATCH=32 -DBS_RE_MAX_INSTS=64
+# Optional ref10 builds. All four combinations run on 64-bit build hosts.
+REF10_CFLAGS ?= $(CFLAGS_RELEASE)
+REF10_TEST := $(PYTHON) tests/build/ref10.py
+.PHONY: ref10 ref10-shims ref10-memory ref10-modes
+ref10: $(HEADER) samples-v7
+	@$(REF10_TEST) test --cc $(CC) --flags="$(REF10_CFLAGS)" --tiny="$(TINY_FLAGS)"
+
+ref10-shims: $(HEADER) | $(BUILD)
+	@$(REF10_TEST) shims --cc $(CC) --flags="$(PROFILE_CFLAGS)"
+
+ref10-memory: $(HEADER) | $(BUILD)
+	@$(REF10_TEST) memory --clang $(CLANG)
+
+ref10-modes: $(HEADER) | $(BUILD)
+	@$(REF10_TEST) modes --cc $(CC)
+
 .PHONY: tiny
 tiny: $(HEADER) samples-v7
 	@$(CC) $(PROFILE_CFLAGS) $(TINY_FLAGS) -DBS_TEST_REPORT examples/authorize.c -o $(BUILD)/tiny-example
@@ -286,17 +312,25 @@ ZIG ?= zig
 WASMTIME ?= wasmtime
 example32: $(HEADER) | $(BUILD)
 	@$(CC) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_REF10" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
 	    $(CC) -m32 -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example32; \
 	    $(BUILD)/example32; \
+	done
+	@set -e; for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
+	    $(CC) -m32 -std=c99 -O2 -I. -DBISCUITS_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto32; \
+	    $(BUILD)/crypto32; \
 	done
 
 example-wasm: $(HEADER) | $(BUILD)
 	@$(ZIG) version
 	@$(WASMTIME) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_REF10" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
 	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example.wasm; \
 	    $(WASMTIME) --dir $(SAMPLES) $(BUILD)/example.wasm; \
+	done
+	@set -e; for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
+	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBISCUITS_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto.wasm; \
+	    $(WASMTIME) $(BUILD)/crypto.wasm; \
 	done
 
 # Independent consumer with no project-specific arithmetic or aliasing flags.
@@ -423,14 +457,22 @@ cppcheck: $(HEADER)
 # always fails, so every status check downstream of it is constant and
 # cppcheck reports the whole call chain as dead. The file exists to prove the
 # seam compiles, not to be analysed.
-	@cppcheck --std=c99 --enable=all --inconclusive --error-exitcode=1 \
-	    --check-level=exhaustive --inline-suppr --language=c \
-	    --suppress=missingIncludeSystem \
-	    --suppress=unusedFunction \
-	    --suppress=unmatchedSuppression \
-	    --suppress=checkersReport \
-	    -i tests/build \
-	    $(INCLUDE) src tests
+# Pin the default profile for the broad pass, then check every ref10 build
+# explicitly. Otherwise the automatic configuration limit skips profiles.
+	@cppcheck $(CPPCHECK_FLAGS) -UBISCUITS_REF10 -UBISCUITS_REF10_COMPACT \
+	    -UBISCUITS_REF10_25 -UBISCUITS_REF10_51 -i tests/build $(INCLUDE) src tests
+	@set -e; for width in 25 51; do \
+	    for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
+	        cppcheck $(CPPCHECK_FLAGS) $(INCLUDE) -DBISCUITS_IMPLEMENTATION \
+	            -DBISCUITS_REF10 -DBISCUITS_REF10_$$width -D__SIZEOF_INT128__=16 \
+	            $$compact tests/build/consumer.c; \
+	    done; \
+	done
+
+CPPCHECK_FLAGS := --std=c99 --enable=all --inconclusive --error-exitcode=1 \
+    --check-level=exhaustive --inline-suppr --language=c \
+    --suppress=missingIncludeSystem --suppress=unusedFunction \
+    --suppress=unmatchedSuppression --suppress=checkersReport
 
 .PHONY: analyze
 analyze: $(HEADER) | $(BUILD)

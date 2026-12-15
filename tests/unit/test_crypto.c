@@ -1,14 +1,5 @@
-/* Unit tests for the vendored Ed25519 arithmetic and the code around it.
- *
- * These exist because 45_ed25519.inc was mechanically transformed on its way
- * in -- every symbol renamed, two functions dropped, the hash restructured to
- * stream and the verification equation reassembled to avoid copying the
- * message. Each of those is a chance to have broken the arithmetic silently.
- * The RFC 8032 vectors are what makes the claim "unchanged arithmetic"
- * checkable rather than merely asserted, and the rejection cases matter more
- * than the acceptances: a verifier that accepts everything passes every
- * positive test.
- */
+/* Check the bundled and external adapters against the same Ed25519
+ * examples. Only bundled builds expose the private SHA-512 helpers. */
 
 #include <assert.h>
 #include <stdio.h>
@@ -331,6 +322,49 @@ static void test_ed25519_vectors(void) {
   }
 }
 
+/* Public test seeds from RFC 8032 section 7.1, tests 1 and 2. */
+static void test_ed25519_derivation(void) {
+  static const char *const seeds[] = {
+      "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"};
+  uint8_t seed[32];
+  uint8_t want[32];
+  uint8_t got[32];
+  size_t i;
+  for (i = 0U; i < sizeof seeds / sizeof seeds[0]; ++i) {
+    REQUIRE(unhex(seeds[i], seed, sizeof seed) == sizeof seed);
+    REQUIRE(unhex(SIG_CASES[i].pubkey, want, sizeof want) == sizeof want);
+    REQUIRE(bs_ed25519_public_from_secret(bs_span_make(seed, sizeof seed),
+                                          got) == BS_OK);
+    CHECK(memcmp(got, want, sizeof want) == 0);
+  }
+  CHECK(bs_ed25519_public_from_secret(bs_span_make(seed, 31U), got) ==
+        BS_ERR_SIGNATURE);
+}
+
+static void test_ed25519_parts(void) {
+  const sig_case *c = &SIG_CASES[2];
+  uint8_t key[32];
+  uint8_t sig[64];
+  uint8_t msg[2];
+  bs_span parts[BS_MAX_SIG_PARTS] = {{0}};
+  REQUIRE(unhex(c->pubkey, key, sizeof key) == sizeof key);
+  REQUIRE(unhex(c->signature, sig, sizeof sig) == sizeof sig);
+  REQUIRE(unhex(c->message, msg, sizeof msg) == sizeof msg);
+  bs_span pk = bs_span_make(key, sizeof key);
+  bs_span signature = bs_span_make(sig, sizeof sig);
+  parts[0] = bs_span_make(msg, 1U);
+  parts[BS_MAX_SIG_PARTS - 1U] = bs_span_make(&msg[1], 1U);
+  CHECK(bs_ed25519_verify_parts(pk, signature, parts, BS_MAX_SIG_PARTS) ==
+        BS_OK);
+  CHECK(bs_ed25519_verify_parts(pk, signature, parts, BS_MAX_SIG_PARTS + 1U) ==
+        BS_ERR_SIGNATURE);
+  CHECK(bs_ed25519_verify_parts(pk, signature, NULL, 1U) == BS_ERR_SIGNATURE);
+  parts[1].n = 1U; /* Deliberately malformed span, bypass the constructor. */
+  CHECK(bs_ed25519_verify_parts(pk, signature, parts, BS_MAX_SIG_PARTS) ==
+        BS_ERR_SIGNATURE);
+}
+
 static bs_status verify_one(bs_span pk, bs_span sig, bs_span msg) {
   return bs_ed25519_verify_parts(pk, sig, &msg, 1U);
 }
@@ -476,6 +510,8 @@ int main(void) {
   test_sha512_streaming_matches_one_shot();
 #endif
   test_ed25519_vectors();
+  test_ed25519_derivation();
+  test_ed25519_parts();
   test_ed25519_rejects_bad_shapes();
   test_ed25519_rejects_malleable_signatures();
   test_ed25519_rejects_small_order_keys();

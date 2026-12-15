@@ -22,9 +22,15 @@ If your deployment excludes Ed25519, omit its bit from the global mask and use t
 
 ### Source and changes
 
-[The arithmetic](./src/45_ed25519.inc) derives from the public domain [TweetNaCl source](https://tweetnacl.cr.yp.to/20140427/tweetnacl.c). Its recorded upstream SHA-256 is `02e65bc3013ff2168983365e55906bc783c4c7e0a60d8100f17bb303a17175c4`.
+[TweetNaCl arithmetic](./src/45_ed25519.inc) derives from the public domain [TweetNaCl source](https://tweetnacl.cr.yp.to/20140427/tweetnacl.c). Its recorded upstream SHA-256 is `02e65bc3013ff2168983365e55906bc783c4c7e0a60d8100f17bb303a17175c4`.
 
 The extraction prefixes symbols, adjusts macros and scales signed carries by multiplication. The [verification code](./src/46_verify.inc) streams SHA-512 input and assembles the verification equation. The [chain verifier](./src/47_chain.inc) also checks the final proof.
+
+The optional [ref10 fragment](./src/45_ref10.inc) comes from the [libsodium 1.0.22 release](https://download.libsodium.org/libsodium/releases/libsodium-1.0.22.tar.gz) under its [ISC license](https://github.com/jedisct1/libsodium/blob/1.0.22-RELEASE/LICENSE). Its notice ships in the header. The [importer](./tools/import_ref10.py) verifies the archive SHA-256 before reading named members. It selects functions reachable from verification and proof derivation in `crypto_core/ed25519/ref10`, field types and helpers from `include/sodium/private`, and the zero test from `sodium/utils.c`.
+
+The importer selects the upstream C and bytewise little-endian paths, embeds tables, gives functions internal linkage, prefixes identifiers, renames two shadowing locals, replaces the compile-time array check and drops an alignment hint on a byte table. It preserves the portable implementation's signed shift assumption. Two local cppcheck comments cover the upstream variable scope and arithmetic right shift. The bundled adapter uses the existing streaming SHA-512 and TweetNaCl byte comparison. See [encoding differences](./docs/MIGRATION.md#upgrade-from-070-to-080). This integration does not inherit assurances about an upstream binary.
+
+The variable-time double scalar operation handles public verification inputs. Open proofs use a separate fixed-base operation. The adapter clears its local hash context, digest and point after derivation and clears the SHA-512 padding buffer via volatile writes. This does not assure erasure of compiler-generated copies, registers, nested arithmetic frames or caller storage. The host retains responsibility for input and arena contents.
 
 `BISCUITS_NO_BUNDLED_CRYPTO` lets the host provide the two [Ed25519 primitives](./src/10_config.inc). The external build test checks compilation and linkage. The [optional libsodium adapter](./providers/README.md#ed25519-with-libsodium) checks one bounded signed message at a time. Qualify the exact version, build options and resource limits of any external provider you deploy.
 

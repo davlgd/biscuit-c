@@ -4,7 +4,7 @@ biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates 
 
 The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
-**0.7.0 retains the [0.6.0 application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**0.8.0 retains the [0.6.0 application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
 The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
@@ -43,6 +43,8 @@ Copy [biscuits.h](./biscuits.h) into your project. Define `BISCUITS_IMPLEMENTATI
 
 Include the header normally in other files. Keep the same configuration macros across translation units.
 
+For faster verification in the same header, define `BISCUITS_REF10` before including it or pass `-DBISCUITS_REF10` to the compiler. This opt-in uses additional read-only tables and stricter encoding checks. See [profile selection and compatibility](./docs/MIGRATION.md#upgrade-from-070-to-080) and [measured costs](./docs/QUALIFICATION.md#080-standalone-ref10).
+
 ## Using the library
 
 Start with `bs_request_default()`. Supply the binary token, a trusted root key and your own Datalog facts and policies. Set the byte and block limits for your application. Pass a list of revoked identifiers when required. An empty list skips this check.
@@ -66,8 +68,8 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        11703 lines
-header       370874 bytes
+header        17301 lines
+header       619851 bytes
 ```
 <!-- metrics:end -->
 
@@ -81,4 +83,4 @@ Read the [contribution guide](./CONTRIBUTING.md) for setup, checks and review. C
 
 ## License
 
-biscuits.h uses the [Apache License 2.0](./LICENSE). The [cryptography notes](./SECURITY.md#cryptography) describe the public domain code adapted from TweetNaCl.
+biscuits.h uses the [Apache License 2.0](./LICENSE). The [cryptography notes](./SECURITY.md#cryptography) cover public domain code from TweetNaCl and the ISC-licensed ref10 subset of libsodium. Keep the notice in the header.

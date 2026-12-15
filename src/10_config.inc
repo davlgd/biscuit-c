@@ -110,6 +110,39 @@
 #define BS_BUNDLED_CRYPTO 1
 #endif
 
+/* Optional, self-contained ref10 verifier. Use the full fixed-base table
+ * unless the caller prefers TweetNaCl derivation for open proofs. */
+#if defined(BS_REF10_WIDE) || defined(BS_REF10_FULL)
+#error "BS_REF10_WIDE and BS_REF10_FULL are internal"
+#endif
+#ifdef BISCUITS_REF10
+#ifndef BS_BUNDLED_CRYPTO
+#error "BISCUITS_REF10 requires bundled cryptography"
+#endif
+#if defined(BISCUITS_REF10_25) && defined(BISCUITS_REF10_51)
+#error "Select at most one ref10 limb width"
+#endif
+#include <limits.h>
+#if (-1 >> 1) != -1 || UINT_MAX != UINT32_MAX || INT_MIN != INT32_MIN
+#error "ref10 requires arithmetic signed right shifts and 32-bit int"
+#endif
+#ifndef BISCUITS_REF10_COMPACT
+#define BS_REF10_FULL 1
+#endif
+#if defined(__SIZEOF_INT128__) && __SIZEOF_INT128__ == 16
+#if defined(BISCUITS_REF10_51) ||                                              \
+    (!defined(BISCUITS_REF10_25) && defined(UINTPTR_MAX) &&                    \
+     UINTPTR_MAX > UINT32_MAX)
+#define BS_REF10_WIDE 1
+#endif
+#elif defined(BISCUITS_REF10_51)
+#error "BISCUITS_REF10_51 requires a 128-bit unsigned integer type"
+#endif
+#elif defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||              \
+    defined(BISCUITS_REF10_COMPACT)
+#error "Select BISCUITS_REF10 before configuring ref10"
+#endif
+
 /* ---------------------------------------------------------------------------
  * Protocol constants
  *
