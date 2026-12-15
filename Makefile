@@ -118,6 +118,16 @@ amalgamate:
 	@$(PYTHON) tools/amalgamate.py --out $(HEADER)
 	@echo "  AMALGAMATE  $(HEADER) ($$(wc -l < $(HEADER) | tr -d ' ') lines)"
 
+# Maintainer-only provenance check. No downloads in the consumer build.
+REF10_ARCHIVE := $(BUILD)/libsodium-1.0.22.tar.gz
+$(REF10_ARCHIVE): | $(BUILD)
+	@curl -fsSL "https://download.libsodium.org/libsodium/releases/libsodium-1.0.22.tar.gz" -o $@.tmp
+	@mv $@.tmp $@
+
+.PHONY: check-ref10
+check-ref10: $(REF10_ARCHIVE)
+	@$(PYTHON) tools/import_ref10.py $<
+
 .PHONY: check-amalgamation
 check-amalgamation:
 	@$(PYTHON) tools/amalgamate.py --check $(HEADER)
