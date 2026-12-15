@@ -160,6 +160,14 @@ class Shim:
             stdin=authorizer,
         )
 
+    def expect(self, token, root_key, authorizer, flags, expected):
+        command = [str(self.path), "--token", str(token), "--root-key", root_key,
+                   "--authorizer-stdin", *flags]
+        proc = subprocess.run(command, input=authorizer, text=True,
+                              capture_output=True, timeout=15, check=True)
+        if proc.stdout.strip() != expected:
+            raise ValueError(f"{token.name}: expected {expected}, got {proc.stdout.strip()}")
+
     def _run(self, args, stdin: str = "") -> dict:
         try:
             proc = subprocess.run(
@@ -258,6 +266,8 @@ def main() -> int:
     ap.add_argument("--shim", default=str(ROOT / "build" / "conformance_shim"))
     ap.add_argument("--samples", type=pathlib.Path, default=SAMPLES,
                     help="directory containing samples.json and .bc files")
+    ap.add_argument("--p384", action="store_true",
+                    help="compare P-384 and require P-256 rejection")
     ap.add_argument("--ed25519-only", action="store_true",
                     help="require explicit unsupported results for ECDSA")
     ap.add_argument("--filter", default="", help="substring match on the test title or filename")
@@ -275,7 +285,7 @@ def main() -> int:
     shim = Shim(pathlib.Path(args.shim))
     shim.probe()
     missing = set(TIERS) - shim.capabilities
-    if missing == set(TIERS) or (args.ed25519_only and missing):
+    if missing:
         sys.exit(f"conformance: missing shim capabilities: {sorted(missing)}")
 
     cases, report = [], []
@@ -311,7 +321,7 @@ def main() -> int:
         }
         expected.update(expected["outcome"])
 
-        unsupported = args.ed25519_only and tc["filename"] in KNOWN_UNSUPPORTED
+        unsupported = (args.ed25519_only or (args.p384 and "secp256r1" in tc["filename"])) and tc["filename"] in KNOWN_UNSUPPORTED
 
         if "_shim_error" in actual:
             n += 1
@@ -319,6 +329,32 @@ def main() -> int:
             for t in TIERS:
                 tally[t][1] += 1
             continue
+
+        if not unsupported and tc["filename"] in KNOWN_UNSUPPORTED:
+            # Compare the exact primary IDs, then test each Rust alias
+            # through the revocation API. Older fixtures only list primaries.
+            ids = validation["revocation_ids"]
+            primary_count = len(tc["token"])
+            tagged = "type" in validation["result"]
+            expected_count = primary_count + int(tagged)
+            if len(ids) != expected_count or len(set(ids)) != expected_count:
+                raise ValueError(f"{label}: unexpected identifier count")
+            expected["revocation_ids"] = ids[:primary_count]
+            for record in ids:
+                shim.expect(token, root_key, validation["authorizer_code"],
+                            ["--revoked", record], "revoked")
+            shim.expect(token, root_key, validation["authorizer_code"],
+                        ["--restrict-ed"], "disabled")
+            third = tc["token"][-1].get("external_key")
+            if third:
+                # The policy can see the third-party fact only through the
+                # precise signing key. Use the other compressed point as a control.
+                scheme, point = third.split("/")
+                other = scheme + "/" + ("03" if point[:2] == "02" else "02") + point[2:]
+                facts = 'resource("file1"); operation("read"); '
+                for key, decision in ((third, "allow 0"), (other, "deny")):
+                    source = facts + f"allow if from_third(true) trusting {key};"
+                    shim.expect(token, root_key, source, ["--probe"], decision)
 
         if unsupported:
             n += 1

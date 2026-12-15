@@ -166,6 +166,13 @@ extern "C" {
 #define BS_ED25519_SECRET_LEN 32U
 #define BS_SECP256R1_PUBKEY_LEN 33U
 #define BS_SECP384R1_PUBKEY_LEN 49U
+#define BS_EC_MAX_DER 104U
+
+/* P-256 interoperability requires both a build opt-in and application policy.
+ */
+#if defined(BISCUITS_WITH_P256) && !defined(BISCUITS_WITH_P384)
+#error "BISCUITS_WITH_P256 requires BISCUITS_WITH_P384"
+#endif
 
 /* The most pieces any signature payload is built from: a version-1 block
  * signature over a third-party block, which is markers, version, data,
@@ -181,9 +188,9 @@ extern "C" {
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 2
+#define BS_VERSION_MINOR 3
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.2.0"
+#define BS_VERSION_STRING "0.3.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -207,6 +214,7 @@ typedef enum bs_status {
   BS_ERR_SIGNATURE,   /* a signature did not verify */
   BS_ERR_UNBOUND,     /* a rule's head names a variable its body never binds */
   BS_ERR_DISABLED,    /* algorithm forbidden by application policy */
+  BS_ERR_PROVIDER,    /* cryptographic provider failed */
   BS_STATUS_COUNT,    /* not a status; keep last */
 } bs_status;
 
@@ -354,7 +362,9 @@ typedef struct bs_token {
   int sealed;
 } bs_token;
 
-/* Decode the container. Does not verify anything: a BS_OK here means the
+/* The low-level parse, parse_text and verify APIs assume an Ed25519 root.
+ * Use bs_verify_and_authorize for other roots and per-request policy.
+ * Decode the container. Does not verify anything: a BS_OK here means the
  * token is well-formed, not that it is authentic.
  *
  * Returns BS_ERR_UNSUPPORTED for a token whose keys use an algorithm this
@@ -380,7 +390,8 @@ BS_API BS_MUST_USE bs_status bs_token_parse_text(bs_arena *a, bs_span text,
 BS_API BS_MUST_USE bs_status bs_base64url_decode(bs_arena *a, bs_span text,
                                                  bs_span *out);
 
-/* The revocation identifier of a block: its signature, verbatim. Returns an
+/* Only the primary revocation identifier, the signature as transmitted.
+ * Use bs_verify_and_authorize for both ECDSA identifiers. Returns an
  * empty span for an out-of-range index. */
 BS_API BS_MUST_USE bs_span bs_token_revocation_id(const bs_token *t,
                                                   size_t index);
@@ -523,6 +534,15 @@ BS_API BS_MUST_USE bs_status bs_block_print(bs_writer *w, bs_arena *a,
 bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
                                   const bs_span *parts, size_t count);
 bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]);
+#endif
+
+/* Compile the optional provider separately with the same configuration. */
+#ifdef BISCUITS_WITH_P384
+bs_status bs_ec_verify_parts(bs_public_key key, bs_span signature,
+                             const bs_span *parts, size_t count);
+bs_status bs_ec_verify_proof(bs_public_key key, bs_span proof);
+bs_status bs_ec_revoked(bs_public_key key, bs_span signature,
+                        const bs_span *records, size_t count, int *match);
 #endif
 
 /* Check a token's signature chain against a root public key.
@@ -1140,6 +1160,7 @@ BS_API const char *bs_strstatus(bs_status st) {
       "signature verification failed",
       "rule head variable not bound by its body",
       "algorithm disabled by policy",
+      "cryptographic provider failed",
   };
   if ((unsigned int)st >= (unsigned int)BS_STATUS_COUNT) {
     return "unknown status";
@@ -2306,6 +2327,64 @@ static bs_status bs_external_payload(const bs_signed_block *b, bs_span prev_sig,
   return BS_OK;
 }
 
+#define BS_KNOWN_ALGORITHMS (BS_ALLOW_ED25519 | BS_ALLOW_P256 | BS_ALLOW_P384)
+
+/* The decoder applies policy before dispatching to any signature provider. */
+static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
+  switch (alg) {
+  case BS_ALG_ED25519:
+    return (allowed & BS_ALLOW_ED25519) != 0U ? BS_OK : BS_ERR_DISABLED;
+  case BS_ALG_SECP256R1:
+    if ((allowed & BS_ALLOW_P256) == 0U) {
+      return BS_ERR_DISABLED;
+    }
+#ifdef BISCUITS_WITH_P256
+    return BS_OK;
+#else
+    return BS_ERR_UNSUPPORTED;
+#endif
+  case BS_ALG_SECP384R1:
+    if ((allowed & BS_ALLOW_P384) == 0U) {
+      return BS_ERR_DISABLED;
+    }
+#ifdef BISCUITS_WITH_P384
+    return BS_OK;
+#else
+    return BS_ERR_UNSUPPORTED;
+#endif
+  default:
+    return BS_ERR_UNSUPPORTED;
+  }
+}
+
+static size_t bs_secret_width(bs_alg alg) {
+  return alg == BS_ALG_SECP384R1 ? 48U : 32U;
+}
+
+static int bs_signature_size(bs_alg alg, size_t n) {
+  if (alg == BS_ALG_ED25519) {
+    return n == BS_ED25519_SIG_LEN;
+  }
+  return n >= 8U && n <= (alg == BS_ALG_SECP384R1 ? BS_EC_MAX_DER : 72U);
+}
+
+static bs_status bs_verify_parts(bs_public_key key, bs_span sig,
+                                 const bs_span *parts, size_t count) {
+  if (key.key.p == NULL || sig.p == NULL ||
+      !bs_signature_size(key.alg, sig.n)) {
+    return BS_ERR_SIGNATURE;
+  }
+  if (key.alg == BS_ALG_ED25519) {
+    return bs_ed25519_verify_parts(key.key, sig, parts, count);
+  }
+#ifdef BISCUITS_WITH_P384
+  if (bs_algorithm_status(key.alg, BS_KNOWN_ALGORITHMS) == BS_OK) {
+    return bs_ec_verify_parts(key, sig, parts, count);
+  }
+#endif
+  return BS_ERR_UNSUPPORTED;
+}
+
 /* Verify a token's signature chain against a root public key.
  *
  * Returns BS_OK only when every block verifies, every external signature
@@ -2315,18 +2394,19 @@ static bs_status bs_external_payload(const bs_signed_block *b, bs_span prev_sig,
  * This says nothing about whether the token authorizes anything. That is the
  * authorizer's question, and keeping the two apart is what stops a caller
  * from treating a well-formed token as an authorized one. */
-BS_API bs_status bs_token_verify(const bs_token *t, bs_span root_key) {
+static bs_status bs_verify_chain(const bs_token *t, bs_public_key root_key) {
   bs_span parts[BS_MAX_SIG_PARTS];
   uint8_t ver_le[4];
   uint8_t alg_le[4];
-  bs_span current = root_key;
+  bs_public_key current = root_key;
   bs_span prev_sig = bs_span_make(NULL, 0);
   size_t i;
 
   if (t == NULL || t->blocks == NULL || t->block_count == 0U) {
     return BS_ERR_ARGUMENT;
   }
-  if (root_key.n != BS_ED25519_PUBKEY_LEN) {
+  if (root_key.key.p == NULL || (root_key.alg == BS_ALG_ED25519 &&
+                                 root_key.key.n != BS_ED25519_PUBKEY_LEN)) {
     return BS_ERR_UNSUPPORTED;
   }
 
@@ -2340,7 +2420,7 @@ BS_API bs_status bs_token_verify(const bs_token *t, bs_span root_key) {
     if (st != BS_OK) {
       return st;
     }
-    st = bs_ed25519_verify_parts(current, b->signature, parts, count);
+    st = bs_verify_parts(current, b->signature, parts, count);
     if (st != BS_OK) {
       return st;
     }
@@ -2350,14 +2430,14 @@ BS_API bs_status bs_token_verify(const bs_token *t, bs_span root_key) {
       if (st != BS_OK) {
         return st;
       }
-      st = bs_ed25519_verify_parts(b->external_key.key, b->external_signature,
-                                   parts, count);
+      st =
+          bs_verify_parts(b->external_key, b->external_signature, parts, count);
       if (st != BS_OK) {
         return st;
       }
     }
 
-    current = b->next_key.key;
+    current = b->next_key;
     prev_sig = b->signature;
   }
 
@@ -2372,24 +2452,36 @@ BS_API bs_status bs_token_verify(const bs_token *t, bs_span root_key) {
     parts[n++] = bs_span_make(alg_le, 4U);
     parts[n++] = last->next_key.key;
     parts[n++] = last->signature;
-    return bs_ed25519_verify_parts(current, t->proof, parts, n);
+    return bs_verify_parts(current, t->proof, parts, n);
   }
 
   /* An open token carries the next private key, so that the holder can
    * attenuate it. Checking that it matches the last public key is what proves
    * the token was not truncated: lopping off the final block would leave a
    * proof that belongs to a key no longer in the chain. */
+  if (current.alg != BS_ALG_ED25519) {
+#ifdef BISCUITS_WITH_P384
+    return bs_ec_verify_proof(current, t->proof);
+#else
+    return BS_ERR_UNSUPPORTED;
+#endif
+  }
   {
     uint8_t derived[BS_ED25519_PUBKEY_LEN];
     bs_status st = bs_ed25519_public_from_secret(t->proof, derived);
     if (st != BS_OK) {
       return st;
     }
-    if (!bs_span_eq(bs_span_make(derived, sizeof derived), current)) {
+    if (!bs_span_eq(bs_span_make(derived, sizeof derived), current.key)) {
       return BS_ERR_SIGNATURE;
     }
   }
   return BS_OK;
+}
+
+BS_API bs_status bs_token_verify(const bs_token *t, bs_span root_key) {
+  const bs_public_key ed = {BS_ALG_ED25519, root_key};
+  return bs_verify_chain(t, ed);
 }
 
 /* ===========================================================================
@@ -2767,24 +2859,6 @@ BS_API bs_status bs_base64url_decode(bs_arena *a, bs_span text, bs_span *out) {
 #define BS_F_PROOF_NEXT_SECRET 1U
 #define BS_F_PROOF_FINAL_SIGNATURE 2U
 
-#define BS_KNOWN_ALGORITHMS (BS_ALLOW_ED25519 | BS_ALLOW_P256 | BS_ALLOW_P384)
-
-/* The decoder applies policy before dispatching to any signature provider. */
-static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
-  switch (alg) {
-  case BS_ALG_ED25519:
-    return (allowed & BS_ALLOW_ED25519) != 0U ? BS_OK : BS_ERR_DISABLED;
-  case BS_ALG_SECP256R1:
-    return (allowed & BS_ALLOW_P256) != 0U ? BS_ERR_UNSUPPORTED
-                                           : BS_ERR_DISABLED;
-  case BS_ALG_SECP384R1:
-    return (allowed & BS_ALLOW_P384) != 0U ? BS_ERR_UNSUPPORTED
-                                           : BS_ERR_DISABLED;
-  default:
-    return BS_ERR_UNSUPPORTED;
-  }
-}
-
 static bs_status bs_pb_pubkey(bs_span in, bs_public_key *out,
                               unsigned int allowed) {
   bs_cursor c = bs_cursor_make(in);
@@ -2872,7 +2946,7 @@ static bs_status bs_pb_external_sig(bs_span in, bs_signed_block *out,
  * cannot infer it: a SignedBlock looks identical wherever it sits. */
 static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
                                     int is_authority, unsigned int allowed,
-                                    unsigned int external) {
+                                    unsigned int external, bs_alg signer) {
   bs_cursor c = bs_cursor_make(in);
   bs_pb_field f;
   int have_block = 0;
@@ -2948,13 +3022,12 @@ static bs_status bs_pb_signed_block(bs_span in, bs_signed_block *out,
   if (!have_block || !have_next || !have_sig) {
     return BS_ERR_MALFORMED;
   }
-  /* This build only accepts Ed25519 signing keys. The signer of a block
-   * is the root or the previous block's next key. */
-  if (out->signature.n != BS_ED25519_SIG_LEN) {
+  /* The previous block supplies the signing key, except at the root. */
+  if (!bs_signature_size(signer, out->signature.n)) {
     return BS_ERR_MALFORMED;
   }
   if (out->has_external) {
-    if (out->external_signature.n != BS_ED25519_SIG_LEN) {
+    if (!bs_signature_size(out->external_key.alg, out->external_signature.n)) {
       return BS_ERR_MALFORMED;
     }
     /* SPECIFICATIONS.md: "Signature version 1 *must* be used for third-party
@@ -3001,20 +3074,19 @@ static bs_status bs_pb_proof(bs_span in, bs_token *out) {
     return BS_ERR_MALFORMED;
   }
 
-  /* Every other key and signature in the container has its width checked; the
-   * proof was the exception. An Ed25519 secret scalar is 32 bytes and a
-   * signature is 64. Like the block signatures above, this is exact only
-   * while Ed25519 is the sole accepted algorithm. */
-  if (out->proof.n !=
-      (out->sealed ? BS_ED25519_SIG_LEN : BS_ED25519_SECRET_LEN)) {
-    return BS_ERR_MALFORMED;
+  {
+    bs_alg alg = out->blocks[out->block_count - 1U].next_key.alg;
+    if (out->sealed ? !bs_signature_size(alg, out->proof.n)
+                    : out->proof.n != bs_secret_width(alg)) {
+      return BS_ERR_MALFORMED;
+    }
   }
   return BS_OK;
 }
 
 static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
                                   unsigned int allowed, unsigned int external,
-                                  size_t max_blocks) {
+                                  size_t max_blocks, bs_alg root_alg) {
   bs_cursor c;
   bs_pb_field f;
   size_t appended = 0;
@@ -3107,8 +3179,8 @@ static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
    * the signature chain is verified block by block from the authority
    * outwards, and a reordered token must not verify. */
   {
-    bs_status st =
-        bs_pb_signed_block(authority, &tok.blocks[0], 1, allowed, external);
+    bs_status st = bs_pb_signed_block(authority, &tok.blocks[0], 1, allowed,
+                                      external, root_alg);
     if (st != BS_OK) {
       return st;
     }
@@ -3126,8 +3198,8 @@ static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
         return BS_ERR_MALFORMED;
       }
       BS_ASSERT(index < tok.block_count);
-      st =
-          bs_pb_signed_block(f.bytes, &tok.blocks[index], 0, allowed, external);
+      st = bs_pb_signed_block(f.bytes, &tok.blocks[index], 0, allowed, external,
+                              tok.blocks[index - 1U].next_key.alg);
       if (st != BS_OK) {
         return st;
       }
@@ -3151,7 +3223,7 @@ static bs_status bs_parse_limited(bs_arena *a, bs_span input, bs_token *out,
 
 BS_API bs_status bs_token_parse(bs_arena *a, bs_span input, bs_token *out) {
   return bs_parse_limited(a, input, out, BS_KNOWN_ALGORITHMS,
-                          BS_KNOWN_ALGORITHMS, BS_MAX_BLOCKS);
+                          BS_KNOWN_ALGORITHMS, BS_MAX_BLOCKS, BS_ALG_ED25519);
 }
 
 BS_API bs_span bs_token_revocation_id(const bs_token *t, size_t index) {
@@ -10664,17 +10736,34 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
     return bs_p_advance(p);
   }
   if (p->tok.kind == (uint8_t)BS_TK_KEY) {
-    uint8_t key[32];
+    uint8_t key[BS_SECP384R1_PUBKEY_LEN];
     bs_span hex;
-
-    /* The token spans the algorithm too, so the digits start after the
-     * slash. Only Ed25519 keys are resolved here. ECDSA is unsupported. */
-    if (!bs_span_slice(p->tok.text, 0U, 8U, &hex) ||
-        !bs_span_eq(hex, bs_span_make("ed25519/", 8U)) ||
-        !bs_span_slice(p->tok.text, 8U, p->tok.text.n - 8U, &hex)) {
+    bs_alg alg;
+    size_t width;
+    size_t prefix;
+    if (bs_span_slice(p->tok.text, 0U, 8U, &hex) &&
+        bs_span_eq(hex, bs_span_make("ed25519/", 8U))) {
+      alg = BS_ALG_ED25519;
+      width = BS_ED25519_PUBKEY_LEN;
+      prefix = 8U;
+    } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
+               bs_span_eq(hex, bs_span_make("secp256r1/", 10U))) {
+      alg = BS_ALG_SECP256R1;
+      width = BS_SECP256R1_PUBKEY_LEN;
+      prefix = 10U;
+    } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
+               bs_span_eq(hex, bs_span_make("secp384r1/", 10U))) {
+      alg = BS_ALG_SECP384R1;
+      width = BS_SECP384R1_PUBKEY_LEN;
+      prefix = 10U;
+    } else {
       return BS_ERR_UNSUPPORTED;
     }
-    if (hex.n != 2U * sizeof key || !bs_p_unhex(hex, key, sizeof key)) {
+    if (bs_algorithm_status(alg, BS_KNOWN_ALGORITHMS) != BS_OK) {
+      return BS_ERR_UNSUPPORTED;
+    }
+    if (!bs_span_slice(p->tok.text, prefix, p->tok.text.n - prefix, &hex) ||
+        hex.n != 2U * width || !bs_p_unhex(hex, key, sizeof key)) {
       return BS_ERR_MALFORMED;
     }
     /* A key names every block carrying an external signature by it. Naming
@@ -10683,9 +10772,9 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
     if (p->token != NULL) {
       for (i = 0; i < p->token->block_count; i++) {
         if (p->token->blocks[i].has_external &&
-            p->token->blocks[i].external_key.alg == BS_ALG_ED25519 &&
+            p->token->blocks[i].external_key.alg == alg &&
             bs_span_eq(p->token->blocks[i].external_key.key,
-                       bs_span_make(key, sizeof key))) {
+                       bs_span_make(key, width))) {
           *add |= BS_ORIGIN_ONE(i);
         }
       }
@@ -11408,6 +11497,14 @@ static bs_status bs_request_externs(const bs_request *r, bs_world *w,
   return bs_world_set_externs(w, entries, r->function_count);
 }
 
+static int bs_record_size(size_t n) {
+#ifdef BISCUITS_WITH_P384
+  return n >= 8U && n <= BS_EC_MAX_DER;
+#else
+  return n == BS_ED25519_SIG_LEN;
+#endif
+}
+
 static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
                                      bs_decision *out) {
   bs_token token;
@@ -11433,29 +11530,50 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
   if (st != BS_OK) {
     return st;
   }
-  if (r->root.key.n != BS_ED25519_PUBKEY_LEN) {
+  if (r->root.key.n != (r->root.alg == BS_ALG_ED25519
+                            ? BS_ED25519_PUBKEY_LEN
+                            : bs_secret_width(r->root.alg) + 1U)) {
     return BS_ERR_ARGUMENT;
   }
   st = bs_parse_limited(a, r->token, &token, r->algorithms,
-                        r->external_algorithms, r->max_blocks);
+                        r->external_algorithms, r->max_blocks, r->root.alg);
   if (st != BS_OK) {
     return st;
   }
-  st = bs_token_verify(&token, r->root.key);
+  st = bs_verify_chain(&token, r->root);
   if (st != BS_OK) {
     return st;
   }
   for (i = 0; i < r->revoked_count; i++) {
-    size_t block;
-    if (r->revoked[i].p == NULL || r->revoked[i].n != BS_ED25519_SIG_LEN) {
+    if (r->revoked[i].p == NULL || !bs_record_size(r->revoked[i].n)) {
       return BS_ERR_ARGUMENT;
     }
-    for (block = 0; block < token.block_count; block++) {
-      if (bs_span_eq(r->revoked[i], bs_token_revocation_id(&token, block))) {
+  }
+  for (i = 0; r->revoked_count > 0U && i < token.block_count; i++) {
+    bs_span id = bs_token_revocation_id(&token, i);
+    size_t entry;
+    for (entry = 0; entry < r->revoked_count; entry++) {
+      if (bs_span_eq(r->revoked[entry], id)) {
         out->kind = BS_DECISION_REVOKED;
         return BS_OK;
       }
     }
+#ifdef BISCUITS_WITH_P384
+    {
+      bs_public_key signer = i == 0U ? r->root : token.blocks[i - 1U].next_key;
+      if (signer.alg != BS_ALG_ED25519) {
+        int match = 0;
+        st = bs_ec_revoked(signer, id, r->revoked, r->revoked_count, &match);
+        if (st != BS_OK) {
+          return st;
+        }
+        if (match) {
+          out->kind = BS_DECISION_REVOKED;
+          return BS_OK;
+        }
+      }
+    }
+#endif
   }
 
   st = bs_tables_build(a, &token, &tables);

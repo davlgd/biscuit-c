@@ -175,6 +175,38 @@ conformance-v7: $(CONFORMANCE_SHIM) samples-v7
 	@$(PYTHON) tests/conformance/run.py --shim $(CONFORMANCE_SHIM) --ed25519-only \
 	    --samples $(BUILD)/$(V7_PACKAGE)/samples
 
+
+# Optional OpenSSL 3 provider. The library remains dependency-free by default.
+EC_FLAGS = -DBISCUITS_WITH_P384 $(shell pkg-config --cflags libcrypto)
+EC_LIBS = $(shell pkg-config --libs libcrypto)
+EC_SRC := $(SHIM_SRC) providers/openssl.c
+EC_CFLAGS ?= $(CFLAGS_RELEASE)
+
+.PHONY: provider provider-full provider-reference
+provider: $(HEADER) samples-v7
+	@pkg-config --modversion libcrypto
+	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) -c providers/openssl.c -o $(BUILD)/crypto.o
+	@$(CC) $(filter-out $(WARN),$(EC_CFLAGS)) $(EC_FLAGS) -DBISCUITS_STATIC examples/authorize.c $(BUILD)/crypto.o $(EC_LIBS) -o $(BUILD)/static-provider
+	@$(BUILD)/static-provider
+	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) $(EC_SRC) $(EC_LIBS) -o $(BUILD)/provider
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider --p384
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider --p384 --samples $(BUILD)/$(V7_PACKAGE)/samples
+
+provider-full: provider
+	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) -DBISCUITS_WITH_P256 $(EC_SRC) $(EC_LIBS) -o $(BUILD)/provider-full
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full --samples $(BUILD)/$(V7_PACKAGE)/samples
+
+# Build from the same checked archive and its own Cargo.lock.
+REF_DIR := $(BUILD)/reference/$(V7_PACKAGE)
+provider-reference: provider-full
+	@mkdir -p $(BUILD)/reference
+	@tar -xzf $(V7_ARCHIVE) -C $(BUILD)/reference
+	@cp tests/conformance/provider.rs $(REF_DIR)/provider.rs
+	@printf '\n[[bin]]\nname="provider-ref"\npath="provider.rs"\n' >> $(REF_DIR)/Cargo.toml
+	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --bin provider-ref
+	@$(PYTHON) tests/conformance/provider.py $(BUILD)/provider-full $(REF_DIR)/target/debug/provider-ref
+
 # Independent consumer with no project-specific arithmetic or aliasing flags.
 .PHONY: example
 example: $(HEADER) | $(BUILD)
@@ -334,11 +366,11 @@ lint: check-amalgamation format-check tidy cppcheck invariants check-metrics \
 
 .PHONY: format
 format:
-	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C)
+	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c
 
 .PHONY: format-check
 format-check:
-	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C)
+	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c
 
 # ---------------------------------------------------------------------------
 # Measurements

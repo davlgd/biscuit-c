@@ -127,7 +127,7 @@ static void emit_json_string(const char *p, size_t n) {
 static char block_buf[64 * 1024];
 static char authorizer_src[64 * 1024];
 static size_t authorizer_len;
-static uint8_t g_root_key[32];
+static uint8_t g_root_key[BS_SECP384R1_PUBKEY_LEN];
 static size_t g_root_key_len;
 
 /* Hex to bytes, for the root key the runner passes on the command line. */
@@ -154,6 +154,8 @@ static size_t unhex(const char *h, uint8_t *out, size_t cap) {
  * what the specification says rather than on one language's struct shapes. */
 static const char *error_kind(bs_status st) {
   switch (st) {
+  case BS_ERR_PROVIDER:
+    return "provider";
   case BS_ERR_DISABLED:
     return "disabled";
   case BS_ERR_UNSUPPORTED:
@@ -392,6 +394,11 @@ int main(int argc, char **argv) {
   static uint8_t token_buf[1024 * 1024];
   const char *token_path = NULL;
   size_t token_len = 0;
+  uint8_t record[BS_EC_MAX_DER];
+  bs_span revoked = bs_span_make(NULL, 0U);
+  bs_alg root_alg = BS_ALG_ED25519;
+  int probe = 0;
+  int restrict_ed = 0;
   bs_arena arena;
   int i;
 
@@ -408,6 +415,21 @@ int main(int argc, char **argv) {
       token_path = argv[++i];
     } else if (strcmp(argv[i], "--root-key") == 0 && i + 1 < argc) {
       g_root_key_len = unhex(argv[++i], g_root_key, sizeof g_root_key);
+    } else if (strcmp(argv[i], "--revoked") == 0 && i + 1 < argc) {
+      size_t len = unhex(argv[++i], record, sizeof record);
+      revoked = bs_span_make(record, len);
+      probe = 1;
+    } else if (strcmp(argv[i], "--probe") == 0) {
+      probe = 1;
+    } else if (strcmp(argv[i], "--root-p256") == 0) {
+      root_alg = BS_ALG_SECP256R1;
+      probe = 1;
+    } else if (strcmp(argv[i], "--root-p384") == 0) {
+      root_alg = BS_ALG_SECP384R1;
+      probe = 1;
+    } else if (strcmp(argv[i], "--restrict-ed") == 0) {
+      restrict_ed = 1;
+      probe = 1;
     } else if (strcmp(argv[i], "--authorizer-stdin") == 0) {
       /* Read to EOF, always: the runner writes the whole authorizer before
        * waiting for output, so stopping early would deadlock on a full pipe
@@ -436,12 +458,32 @@ int main(int argc, char **argv) {
     bs_request r = bs_request_default();
     const bs_function function = {bs_span_make("test", 4U), extern_test, NULL};
     r.algorithms = BS_ALLOW_ED25519 | BS_ALLOW_P256 | BS_ALLOW_P384;
+    r.root.alg = root_alg;
+    if (restrict_ed) {
+      r.algorithms = BS_ALLOW_ED25519;
+    }
+    if (revoked.p != NULL) {
+      r.revoked = &revoked;
+      r.revoked_count = 1U;
+    }
     r.root.key = bs_span_make(g_root_key, g_root_key_len);
     r.token = bs_span_make(token_buf, token_len);
     r.authorizer = bs_span_make(authorizer_src, authorizer_len);
     r.functions = &function;
     r.function_count = 1U;
     checked = bs_verify_and_authorize(&r, g_arena_buf, sizeof g_arena_buf);
+    if (probe) {
+      if (checked.status != BS_OK) {
+        (void)puts(error_kind(checked.status));
+      } else if (checked.kind == BS_DECISION_REVOKED) {
+        (void)puts("revoked");
+      } else if (checked.kind == BS_DECISION_ALLOW) {
+        (void)printf("allow %u\n", (unsigned)checked.policy);
+      } else {
+        (void)puts("deny");
+      }
+      return 0;
+    }
     if (getenv("SHIM_TRACE") != NULL) {
       (void)fprintf(stderr, "arena_peak=%zu\n", checked.arena_peak);
     }

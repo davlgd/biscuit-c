@@ -37,6 +37,14 @@ static bs_status bs_request_externs(const bs_request *r, bs_world *w,
   return bs_world_set_externs(w, entries, r->function_count);
 }
 
+static int bs_record_size(size_t n) {
+#ifdef BISCUITS_WITH_P384
+  return n >= 8U && n <= BS_EC_MAX_DER;
+#else
+  return n == BS_ED25519_SIG_LEN;
+#endif
+}
+
 static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
                                      bs_decision *out) {
   bs_token token;
@@ -62,29 +70,50 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
   if (st != BS_OK) {
     return st;
   }
-  if (r->root.key.n != BS_ED25519_PUBKEY_LEN) {
+  if (r->root.key.n != (r->root.alg == BS_ALG_ED25519
+                            ? BS_ED25519_PUBKEY_LEN
+                            : bs_secret_width(r->root.alg) + 1U)) {
     return BS_ERR_ARGUMENT;
   }
   st = bs_parse_limited(a, r->token, &token, r->algorithms,
-                        r->external_algorithms, r->max_blocks);
+                        r->external_algorithms, r->max_blocks, r->root.alg);
   if (st != BS_OK) {
     return st;
   }
-  st = bs_token_verify(&token, r->root.key);
+  st = bs_verify_chain(&token, r->root);
   if (st != BS_OK) {
     return st;
   }
   for (i = 0; i < r->revoked_count; i++) {
-    size_t block;
-    if (r->revoked[i].p == NULL || r->revoked[i].n != BS_ED25519_SIG_LEN) {
+    if (r->revoked[i].p == NULL || !bs_record_size(r->revoked[i].n)) {
       return BS_ERR_ARGUMENT;
     }
-    for (block = 0; block < token.block_count; block++) {
-      if (bs_span_eq(r->revoked[i], bs_token_revocation_id(&token, block))) {
+  }
+  for (i = 0; r->revoked_count > 0U && i < token.block_count; i++) {
+    bs_span id = bs_token_revocation_id(&token, i);
+    size_t entry;
+    for (entry = 0; entry < r->revoked_count; entry++) {
+      if (bs_span_eq(r->revoked[entry], id)) {
         out->kind = BS_DECISION_REVOKED;
         return BS_OK;
       }
     }
+#ifdef BISCUITS_WITH_P384
+    {
+      bs_public_key signer = i == 0U ? r->root : token.blocks[i - 1U].next_key;
+      if (signer.alg != BS_ALG_ED25519) {
+        int match = 0;
+        st = bs_ec_revoked(signer, id, r->revoked, r->revoked_count, &match);
+        if (st != BS_OK) {
+          return st;
+        }
+        if (match) {
+          out->kind = BS_DECISION_REVOKED;
+          return BS_OK;
+        }
+      }
+    }
+#endif
   }
 
   st = bs_tables_build(a, &token, &tables);

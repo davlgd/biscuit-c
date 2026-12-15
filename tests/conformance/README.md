@@ -1,6 +1,6 @@
 # Biscuit conformance
 
-The [runner](./run.py) feeds binary tokens and authorizer programs to the [C adapter](./shim.c). One token may have several validations. A correct rejection counts as a matching outcome.
+The default build verifies Ed25519. The [runner](./run.py) feeds binary tokens and authorizer programs to the [C adapter](./shim.c). One token may have several validations. A correct rejection counts as a matching outcome.
 
 | Corpus | Tokens in scope | Expected outcomes in scope | Explicit ECDSA rejections |
 | --- | --- | --- | --- |
@@ -9,16 +9,18 @@ The [runner](./run.py) feeds binary tokens and authorizer programs to the [C ada
 
 These are expected counts. Run the [checks](../../CONTRIBUTING.md#check-your-change) for the actual score. The two suites overlap. Version 7.0.0 identifies the Rust package. Its Datalog block versions still range from 3 to 6.
 
+The P-384 build matches 52 of 54 validations in the Rust suite. The full provider matches 50 of 50 in the specification suite and 54 of 54 in the Rust suite. These samples cover a subset of the protocol. See the [provider checks](../../providers/README.md) for the independent test of open, sealed and mixed chains.
+
 ## Inputs and comparison
 
 The Makefile checks the published crate's SHA-256 before extracting its samples. The runner accepts the original JSON and the tagged `type` and `value` format. Supply `--samples` with a directory containing the manifest and token files to select another corpus.
 
-The Ed25519 profile requires all five tiers. It requires an explicit unsupported result for the ECDSA samples. Without `--ed25519-only`, the runner compares all algorithms normally.
+The Ed25519 profile requires all five tiers. It requires an explicit unsupported result for the ECDSA samples. The [optional provider](../../providers/README.md) uses `--p384` to require P-384 and reject P-256. With neither flag, the runner compares every algorithm.
 
 | Tier | Comparison |
 | --- | --- |
 | `decode` | Expected parsing outcome, including reference visibility after successful verification |
-| `revocation_ids` | Recorded identifiers in block order |
+| `revocation_ids` | Primary identifiers in block order and denial for each recorded ECDSA alias |
 | `signatures` | Chain and proof verification |
 | `blocks` | Rendered Datalog with surrounding whitespace stripped |
 | `authorize` | Policy index on success, normalized error and applicable failed checks otherwise |

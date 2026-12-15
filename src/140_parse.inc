@@ -1023,17 +1023,34 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
     return bs_p_advance(p);
   }
   if (p->tok.kind == (uint8_t)BS_TK_KEY) {
-    uint8_t key[32];
+    uint8_t key[BS_SECP384R1_PUBKEY_LEN];
     bs_span hex;
-
-    /* The token spans the algorithm too, so the digits start after the
-     * slash. Only Ed25519 keys are resolved here. ECDSA is unsupported. */
-    if (!bs_span_slice(p->tok.text, 0U, 8U, &hex) ||
-        !bs_span_eq(hex, bs_span_make("ed25519/", 8U)) ||
-        !bs_span_slice(p->tok.text, 8U, p->tok.text.n - 8U, &hex)) {
+    bs_alg alg;
+    size_t width;
+    size_t prefix;
+    if (bs_span_slice(p->tok.text, 0U, 8U, &hex) &&
+        bs_span_eq(hex, bs_span_make("ed25519/", 8U))) {
+      alg = BS_ALG_ED25519;
+      width = BS_ED25519_PUBKEY_LEN;
+      prefix = 8U;
+    } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
+               bs_span_eq(hex, bs_span_make("secp256r1/", 10U))) {
+      alg = BS_ALG_SECP256R1;
+      width = BS_SECP256R1_PUBKEY_LEN;
+      prefix = 10U;
+    } else if (bs_span_slice(p->tok.text, 0U, 10U, &hex) &&
+               bs_span_eq(hex, bs_span_make("secp384r1/", 10U))) {
+      alg = BS_ALG_SECP384R1;
+      width = BS_SECP384R1_PUBKEY_LEN;
+      prefix = 10U;
+    } else {
       return BS_ERR_UNSUPPORTED;
     }
-    if (hex.n != 2U * sizeof key || !bs_p_unhex(hex, key, sizeof key)) {
+    if (bs_algorithm_status(alg, BS_KNOWN_ALGORITHMS) != BS_OK) {
+      return BS_ERR_UNSUPPORTED;
+    }
+    if (!bs_span_slice(p->tok.text, prefix, p->tok.text.n - prefix, &hex) ||
+        hex.n != 2U * width || !bs_p_unhex(hex, key, sizeof key)) {
       return BS_ERR_MALFORMED;
     }
     /* A key names every block carrying an external signature by it. Naming
@@ -1042,9 +1059,9 @@ static bs_status bs_p_scope(bs_parser *p, bs_origin *add) {
     if (p->token != NULL) {
       for (i = 0; i < p->token->block_count; i++) {
         if (p->token->blocks[i].has_external &&
-            p->token->blocks[i].external_key.alg == BS_ALG_ED25519 &&
+            p->token->blocks[i].external_key.alg == alg &&
             bs_span_eq(p->token->blocks[i].external_key.key,
-                       bs_span_make(key, sizeof key))) {
+                       bs_span_make(key, width))) {
           *add |= BS_ORIGIN_ONE(i);
         }
       }

@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 2
+#define BS_VERSION_MINOR 3
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.2.0"
+#define BS_VERSION_STRING "0.3.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -29,6 +29,7 @@ typedef enum bs_status {
   BS_ERR_SIGNATURE,   /* a signature did not verify */
   BS_ERR_UNBOUND,     /* a rule's head names a variable its body never binds */
   BS_ERR_DISABLED,    /* algorithm forbidden by application policy */
+  BS_ERR_PROVIDER,    /* cryptographic provider failed */
   BS_STATUS_COUNT,    /* not a status; keep last */
 } bs_status;
 
@@ -176,7 +177,9 @@ typedef struct bs_token {
   int sealed;
 } bs_token;
 
-/* Decode the container. Does not verify anything: a BS_OK here means the
+/* The low-level parse, parse_text and verify APIs assume an Ed25519 root.
+ * Use bs_verify_and_authorize for other roots and per-request policy.
+ * Decode the container. Does not verify anything: a BS_OK here means the
  * token is well-formed, not that it is authentic.
  *
  * Returns BS_ERR_UNSUPPORTED for a token whose keys use an algorithm this
@@ -202,7 +205,8 @@ BS_API BS_MUST_USE bs_status bs_token_parse_text(bs_arena *a, bs_span text,
 BS_API BS_MUST_USE bs_status bs_base64url_decode(bs_arena *a, bs_span text,
                                                  bs_span *out);
 
-/* The revocation identifier of a block: its signature, verbatim. Returns an
+/* Only the primary revocation identifier, the signature as transmitted.
+ * Use bs_verify_and_authorize for both ECDSA identifiers. Returns an
  * empty span for an out-of-range index. */
 BS_API BS_MUST_USE bs_span bs_token_revocation_id(const bs_token *t,
                                                   size_t index);
@@ -345,6 +349,15 @@ BS_API BS_MUST_USE bs_status bs_block_print(bs_writer *w, bs_arena *a,
 bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
                                   const bs_span *parts, size_t count);
 bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]);
+#endif
+
+/* Compile the optional provider separately with the same configuration. */
+#ifdef BISCUITS_WITH_P384
+bs_status bs_ec_verify_parts(bs_public_key key, bs_span signature,
+                             const bs_span *parts, size_t count);
+bs_status bs_ec_verify_proof(bs_public_key key, bs_span proof);
+bs_status bs_ec_revoked(bs_public_key key, bs_span signature,
+                        const bs_span *records, size_t count, int *match);
 #endif
 
 /* Check a token's signature chain against a root public key.

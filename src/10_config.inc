@@ -117,6 +117,13 @@
 #define BS_ED25519_SECRET_LEN 32U
 #define BS_SECP256R1_PUBKEY_LEN 33U
 #define BS_SECP384R1_PUBKEY_LEN 49U
+#define BS_EC_MAX_DER 104U
+
+/* P-256 interoperability requires both a build opt-in and application policy.
+ */
+#if defined(BISCUITS_WITH_P256) && !defined(BISCUITS_WITH_P384)
+#error "BISCUITS_WITH_P256 requires BISCUITS_WITH_P384"
+#endif
 
 /* The most pieces any signature payload is built from: a version-1 block
  * signature over a third-party block, which is markers, version, data,

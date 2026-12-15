@@ -6,7 +6,7 @@ The host supplies a root key, trusted request facts, a policy and writable stora
 
 Initialize a `bs_request` with `bs_request_default()`. Keep its inputs, function list, context and every string returned or interned by a function valid throughout the call. A callback must release its references to arguments before it returns. If names repeat, the first registered function wins.
 
-The application supplies the trust root and trusted Datalog. Never build policy source by concatenating untrusted request text. Each revocation identifier in this build is a 64-byte Ed25519 signature. Check the list against a trusted source before passing it. An empty list disables this check. Comparing the list costs up to one comparison per entry per block.
+The application supplies the trust root and trusted Datalog. Never build policy source by concatenating untrusted request text. An Ed25519 identifier is 64 bytes. Pass ECDSA identifiers as DER bytes when using the [provider](../providers/README.md). Check the list against a trusted source before passing it. An empty list disables this check. Each block costs up to one comparison per entry for Ed25519 or two for ECDSA. The provider computes a second identifier once per ECDSA block if the list is nonempty and the primary has no match.
 
 `bs_verify_and_authorize` returns the status, decision, policy index when present, failed check count and arena peak by value. These survive scratch buffer reuse. Only `BS_OK` with `BS_DECISION_ALLOW` grants access. Treat `BS_DECISION_ERROR`, `BS_DECISION_REVOKED`, `BS_DECISION_NO_POLICY` and `BS_DECISION_DENY` as refusals. Use the lower-level API if you need individual check texts.
 
@@ -41,7 +41,7 @@ On targets with `uintptr_t`, initialization consumes any padding needed to align
 
 ### Sample measurements
 
-With the default pools on macOS arm64, the maximum arena peak for the one-call API was 371,792 bytes across the two [sample suites](../tests/conformance/README.md), including the shim's registered function. The largest binary input was 2,010 bytes and the longest authorizer was 349 bytes. These maxima occurred on different requests. The shim uses a separate 1 MiB scratch buffer. The Clang stack estimate from `make stack` was 7,152 bytes, excluding host frames. These observations are specific to this build.
+On macOS arm64 at the [v0.2.0 revision](https://github.com/davlgd/biscuits.h/commit/a6612e0139c1e79bcf8ecc6cfc0316be07aa5aaa) with the default pools, the maximum arena peak for the one-call API was 371,792 bytes across the two [sample suites](../tests/conformance/README.md), including the shim's registered function. The largest binary input was 2,010 bytes and the longest authorizer was 349 bytes. These maxima occurred on different requests. The shim uses a separate 1 MiB scratch buffer. The Clang stack estimate from `make stack` was 7,152 bytes, excluding host frames. These observations are specific to this build.
 
 ## Handling errors
 
