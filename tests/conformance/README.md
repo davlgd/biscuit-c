@@ -42,3 +42,9 @@ On success the result contains `ok` and a policy index. On failure it contains `
 ## Cross-checking the public API
 
 For each validation, the shim first calls `bs_verify_and_authorize` with all known algorithm bits enabled. It reuses the same arena storage for the detailed API. The shim fails on a status, decision, policy or failed-check count mismatch. The detailed API supplies the text of failed checks. Set `SHIM_TRACE=1` when invoking the shim directly to print the one-call arena peak on standard error.
+
+## Live comparison
+
+`make differential` compiles the [reference driver](./differential.rs) with the checksum-verified crate, its original lock file and the serialization feature. It reads a public token file and the trusted authorizer from standard input. It uses the suite's test function and a five-second Rust time allowance. The C work budget has different units.
+
+The [comparison](./differential.py) checks the live Rust outcome against the recorded case. It compares all four C profiles with the live outcome, including the verification stage, proof type, policy index and kind, failed check texts, error category and revocation behaviour. An algorithm outside a profile must yield an explicit unsupported result. The driver reports a mismatch as a failed process. See the [qualification report](../../docs/QUALIFICATION.md) for counts and remaining differences.

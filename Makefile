@@ -207,13 +207,22 @@ provider-reference: provider-full
 	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --bin provider-ref
 	@$(PYTHON) tests/conformance/provider.py $(BUILD)/provider-full $(REF_DIR)/target/debug/provider-ref
 
+# Evaluate the same bytes and Datalog live with the locked Rust reference.
+.PHONY: differential
+differential: provider-reference profiles
+	@cp tests/conformance/differential.rs $(REF_DIR)/differential.rs
+	@printf '\n[[bin]]\nname="compare-ref"\npath="differential.rs"\n' >> $(REF_DIR)/Cargo.toml
+	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --features serde-types --bin compare-ref
+	@$(PYTHON) tests/conformance/differential.py $(REF_DIR)/target/debug/compare-ref $(BUILD) $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples
+
 # Replay both suites with the same compiler and two different arena budgets.
+PROFILE_CFLAGS ?= $(CFLAGS_RELEASE)
 .PHONY: profiles example32 example-wasm
 profiles: $(HEADER) samples-v7
 	@set -e; for profile in default small; do \
 	    flags=""; if test "$$profile" = small; then flags=-DBS_TEST_SMALL; fi; \
 	    echo "  PROFILE  $$profile"; \
-	    $(CC) $(CFLAGS_RELEASE) $$flags $(SHIM_SRC) -o $(BUILD)/profile-$$profile; \
+	    $(CC) $(PROFILE_CFLAGS) $$flags $(SHIM_SRC) -o $(BUILD)/profile-$$profile; \
 	    for suite in $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples; do \
 	        SHIM_TRACE=1 $(PYTHON) tests/conformance/run.py --ed25519-only --shim $(BUILD)/profile-$$profile --samples $$suite; \
 	    done; \

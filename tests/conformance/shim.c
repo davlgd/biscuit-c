@@ -314,6 +314,15 @@ static void emit_authorize(const bs_token *t, const bs_tables *tab,
   (void)printf(",\"result\":{\"ok\":false,\"kind\":\"%s\"",
                (v.kind == (uint8_t)BS_VERDICT_NO_POLICY) ? "no_matching_policy"
                                                          : "unauthorized");
+  if (v.has_policy) {
+    if (v.policy >= world.policy_count) {
+      exit(EXIT_FAILURE);
+    }
+    (void)printf(",\"matched\":{\"type\":\"%s\",\"value\":%u}",
+                 world.policies[v.policy].kind == BS_POLICY_ALLOW ? "allow"
+                                                                  : "deny",
+                 (unsigned)v.policy);
+  }
   (void)printf(",\"failed_checks\":[");
   for (i = 0; i < v.failed_count; i++) {
     bs_writer w;
@@ -363,7 +372,7 @@ static void emit_token(const bs_token *t, bs_arena *arena) {
     emit_hex(bs_token_revocation_id(t, i));
     (void)putchar('"');
   }
-  (void)printf("]");
+  (void)printf("],\"sealed\":%s", t->sealed ? "true" : "false");
 
   if (signature != BS_OK) {
     (void)printf(",\"signatures\":{\"error\":\"%s\"}", bs_strstatus(signature));
