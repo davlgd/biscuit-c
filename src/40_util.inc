@@ -86,12 +86,13 @@ BS_API const char *bs_strstatus(bs_status st) {
       "malformed input",
       "nesting too deep",
       "arithmetic overflow",
-      "evaluation limit reached",
+      "configured limit reached",
       "type error",
       "shadowed variable",
       "unsupported by this build",
       "signature verification failed",
       "rule head variable not bound by its body",
+      "algorithm disabled by policy",
   };
   if ((unsigned int)st >= (unsigned int)BS_STATUS_COUNT) {
     return "unknown status";

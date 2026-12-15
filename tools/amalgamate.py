@@ -48,6 +48,7 @@ PARTS = [
     "135_lex.inc",
     "140_parse.inc",
     "145_authorize.inc",
+    "150_request.inc",
     "99_epilogue.inc",
 ]
 

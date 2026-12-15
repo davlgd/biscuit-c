@@ -45,12 +45,13 @@ Include the header normally in other files. Keep the same configuration macros a
 
 ## Using the library
 
-1. Give each concurrent evaluation its own arena and keep the input alive.
-2. Verify the token against a root public key from your application.
-3. Apply your revocation policy and load the token's facts, rules and checks.
-4. Add trusted request facts and policies, then evaluate the decision.
+Start with `bs_request_default()`. Supply the binary token, a trusted root key and your own Datalog facts and policies. Set the byte and block limits for your application. Pass a list of revoked identifiers when required. An empty list skips this check.
 
-Grant access only when `bs_authorize` returns `BS_OK` and the verdict is `BS_VERDICT_ALLOW`. A valid signature alone says nothing about the requested operation.
+Call `bs_verify_and_authorize` with a separate writable buffer for each concurrent request. It verifies the chain, checks revocation and evaluates the policy. You can reuse the buffer after the call returns.
+
+**Grant access only when `decision.status == BS_OK` and `decision.kind == BS_DECISION_ALLOW`.** A denial, a missing policy and a revoked token have distinct results. The [example](./examples/authorize.c) shows how to handle errors.
+
+The lower-level `bs_authorize` evaluates an already prepared world. Its separate verdict type uses `BS_VERDICT_ALLOW`. Applications using that route must verify the token and enforce revocation themselves.
 
 - [Public API and lifetime contracts](./src/20_api.inc)
 - [Memory sizing, error handling and portability](./docs/SAFETY.md)
@@ -62,8 +63,8 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        11289 lines
-header       357831 bytes
+header        11541 lines
+header       365955 bytes
 ```
 <!-- metrics:end -->
 

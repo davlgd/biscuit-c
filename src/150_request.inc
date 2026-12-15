@@ -1,0 +1,158 @@
+/* One request owns its entire arena. No view escapes this call. */
+BS_API bs_request bs_request_default(void) {
+  bs_request r = {0};
+  r.limits = bs_limits_default();
+  r.algorithms = BS_ALLOW_ED25519;
+  r.external_algorithms = BS_KNOWN_ALGORITHMS;
+  r.max_blocks = BS_MAX_BLOCKS;
+  r.max_token_bytes = SIZE_MAX;
+  return r;
+}
+
+static bs_status bs_request_externs(const bs_request *r, bs_world *w,
+                                    bs_symtab *syms, bs_arena *a) {
+  bs_extern *entries;
+  size_t i;
+  if (r->function_count == 0U) {
+    return BS_OK;
+  }
+  entries = (bs_extern *)bs_arena_array(a, r->function_count, sizeof(bs_extern),
+                                        BS_ALIGN_MAX);
+  if (entries == NULL) {
+    return BS_ERR_NOMEM;
+  }
+  for (i = 0; i < r->function_count; i++) {
+    const bs_function *fn = &r->functions[i];
+    bs_status st;
+    if (fn->name.p == NULL || fn->name.n == 0U || fn->fn == NULL) {
+      return BS_ERR_ARGUMENT;
+    }
+    st = bs_symtab_intern(syms, fn->name, &entries[i].name);
+    if (st != BS_OK) {
+      return st;
+    }
+    entries[i].fn = fn->fn;
+    entries[i].ctx = fn->ctx;
+  }
+  return bs_world_set_externs(w, entries, r->function_count);
+}
+
+static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
+                                     bs_decision *out) {
+  bs_token token;
+  bs_tables tables;
+  bs_tables *per_block;
+  bs_symtab syms;
+  bs_world world;
+  bs_verdict v;
+  size_t i;
+  bs_status st;
+  if (r == NULL || r->token.p == NULL || r->authorizer.p == NULL ||
+      r->root.key.p == NULL || (r->revoked_count > 0U && r->revoked == NULL) ||
+      (r->function_count > 0U && r->functions == NULL)) {
+    return BS_ERR_ARGUMENT;
+  }
+  if (((r->algorithms | r->external_algorithms) & ~BS_KNOWN_ALGORITHMS) != 0U) {
+    return BS_ERR_ARGUMENT;
+  }
+  if (r->token.n > r->max_token_bytes || r->max_blocks == 0U) {
+    return BS_ERR_LIMIT;
+  }
+  st = bs_algorithm_status(r->root.alg, r->algorithms);
+  if (st != BS_OK) {
+    return st;
+  }
+  if (r->root.key.n != BS_ED25519_PUBKEY_LEN) {
+    return BS_ERR_ARGUMENT;
+  }
+  st = bs_parse_limited(a, r->token, &token, r->algorithms,
+                        r->external_algorithms, r->max_blocks);
+  if (st != BS_OK) {
+    return st;
+  }
+  st = bs_token_verify(&token, r->root.key);
+  if (st != BS_OK) {
+    return st;
+  }
+  for (i = 0; i < r->revoked_count; i++) {
+    size_t block;
+    if (r->revoked[i].p == NULL || r->revoked[i].n != BS_ED25519_SIG_LEN) {
+      return BS_ERR_ARGUMENT;
+    }
+    for (block = 0; block < token.block_count; block++) {
+      if (bs_span_eq(r->revoked[i], bs_token_revocation_id(&token, block))) {
+        out->kind = BS_DECISION_REVOKED;
+        return BS_OK;
+      }
+    }
+  }
+
+  st = bs_tables_build(a, &token, &tables);
+  if (st != BS_OK) {
+    return st;
+  }
+  per_block = (bs_tables *)bs_arena_array(a, token.block_count,
+                                          sizeof(bs_tables), BS_ALIGN_MAX);
+  if (per_block == NULL) {
+    return BS_ERR_NOMEM;
+  }
+  for (i = 0; i < token.block_count; i++) {
+    if (token.blocks[i].has_external) {
+      st = bs_tables_build_block(a, token.blocks[i].block, &per_block[i]);
+      if (st != BS_OK) {
+        return st;
+      }
+    } else {
+      per_block[i] = tables;
+    }
+  }
+  st = bs_symtab_init(&syms, a, &tables.symbols, r->limits.max_syms);
+  if (st == BS_OK) {
+    st = bs_world_init(&world, a, &tables, token.block_count, &r->limits);
+  }
+  if (st == BS_OK) {
+    st = bs_request_externs(r, &world, &syms, a);
+  }
+  for (i = 0; st == BS_OK && i < token.block_count; i++) {
+    st = bs_world_load_facts(&world, &syms, &per_block[i].symbols,
+                             token.blocks[i].block, i);
+  }
+  for (i = 0; st == BS_OK && i < token.block_count; i++) {
+    st = bs_world_load_logic(&world, &syms, &per_block[i].symbols, &token,
+                             &per_block[i], token.blocks[i].block, i);
+  }
+  if (st == BS_OK) {
+    st = bs_world_parse(&world, &syms, a, r->authorizer, BS_MAX_BLOCKS, &token,
+                        &tables);
+  }
+  if (st == BS_OK) {
+    st = bs_authorize(&world, &syms, a, r->limits.max_iterations, &v);
+  }
+  if (st != BS_OK) {
+    return st;
+  }
+  out->kind = BS_DECISION_DENY;
+  if (v.kind == BS_VERDICT_ALLOW && v.has_policy && v.failed_count == 0U) {
+    out->kind = BS_DECISION_ALLOW;
+  } else if (v.kind == BS_VERDICT_NO_POLICY) {
+    out->kind = BS_DECISION_NO_POLICY;
+  }
+  out->failed_count = v.failed_count;
+  out->has_policy = v.has_policy;
+  if (v.has_policy) {
+    out->policy = v.policy;
+  }
+  return BS_OK;
+}
+
+BS_API bs_decision bs_verify_and_authorize(const bs_request *r, void *storage,
+                                           size_t capacity) {
+  bs_arena arena;
+  bs_decision result = {0};
+  result.status = bs_arena_init(&arena, storage, capacity);
+  if (result.status == BS_OK) {
+    result.status = bs_request_evaluate(r, &arena, &result);
+    result.arena_peak = bs_arena_peak(&arena);
+  }
+  return result;
+}

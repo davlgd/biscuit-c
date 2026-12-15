@@ -2,6 +2,20 @@
 
 The host supplies a root key, trusted request facts, a policy and writable storage. Treat all token bytes and decoded sizes as untrusted. C does not enforce the lifetime rules below.
 
+## One-call authorization
+
+Initialize a `bs_request` with `bs_request_default()`. Keep its inputs, function list, context and every string returned or interned by a function valid throughout the call. A callback must release its references to arguments before it returns. If names repeat, the first registered function wins.
+
+The application supplies the trust root and trusted Datalog. Never build policy source by concatenating untrusted request text. Each revocation identifier in this build is a 64-byte Ed25519 signature. Check the list against a trusted source before passing it. An empty list disables this check. Comparing the list costs up to one comparison per entry per block.
+
+`bs_verify_and_authorize` returns the status, decision, policy index when present, failed check count and arena peak by value. These survive scratch buffer reuse. Only `BS_OK` with `BS_DECISION_ALLOW` grants access. Treat `BS_DECISION_ERROR`, `BS_DECISION_REVOKED`, `BS_DECISION_NO_POLICY` and `BS_DECISION_DENY` as refusals. Use the lower-level API if you need individual check texts.
+
+### Decode limits
+
+`max_token_bytes` bounds the binary input before parsing. It defaults to `SIZE_MAX`. Set a smaller transport limit before buffering a request. `max_blocks` includes the authority and defaults to `BS_MAX_BLOCKS`. Larger values cannot exceed the compiled limit. Zero permits no tokens for either field. The global `algorithms` mask covers the root, chain and proof. External signers must also pass `external_algorithms`. See [algorithm policy](../SECURITY.md#cryptography).
+
+The [Rust 7.0 limits](https://docs.rs/crate/biscuit-auth/7.0.0/source/src/token/limits.rs) also distinguish proof types, attenuation types, minimum signature version and per-block content restrictions. This API has no equivalent switches for those options. Its pool sizes and work limits apply to evaluation as a whole.
+
 ## Ownership
 
 | Value | Owner | Keep valid until |
@@ -24,6 +38,10 @@ Start with ample storage. Exercise representative requests through the final aut
 The capacities in `bs_limits` reserve typed pools up front. Lowering a capacity can reduce memory and reject workloads that used to fit. Symbol interning, parsing, evaluation and diagnostics also need storage. Budget the input, stack and host callbacks separately.
 
 On targets with `uintptr_t`, initialization consumes any padding needed to align the base. Otherwise, supply a base aligned to `BS_ALIGN_MAX`. Alignment alone does not establish a C object's effective type. Follow the target compiler's aliasing rules when providing storage. The project build uses `-fno-strict-aliasing`.
+
+### Sample measurements
+
+With the default pools on macOS arm64, the maximum arena peak for the one-call API was 371,792 bytes across the two [sample suites](../tests/conformance/README.md), including the shim's registered function. The largest binary input was 2,010 bytes and the longest authorizer was 349 bytes. These maxima occurred on different requests. The shim uses a separate 1 MiB scratch buffer. The Clang stack estimate from `make stack` was 7,152 bytes, excluding host frames. These observations are specific to this build.
 
 ## Handling errors
 

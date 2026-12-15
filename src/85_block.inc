@@ -164,7 +164,7 @@ static bs_status bs_tables_collect(bs_arena *a, const bs_signed_block *blocks,
         sym_at++;
       } else if (f.number == BS_F_BLOCK_PUBLIC_KEYS) {
         bs_public_key key;
-        bs_status st = bs_pb_pubkey(f.bytes, &key);
+        bs_status st = bs_pb_pubkey(f.bytes, &key, BS_KNOWN_ALGORITHMS);
         size_t seen;
         int duplicate = 0;
         if (st != BS_OK) {
