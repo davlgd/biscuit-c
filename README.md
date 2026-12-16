@@ -4,7 +4,7 @@ biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates 
 
 The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
-**0.8.0 retains the [0.6.0 application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**0.9.0 retains the [0.6.0 application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
 The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
@@ -57,6 +57,7 @@ The lower-level `bs_authorize` evaluates an already prepared world. Its separate
 
 - [Public API and lifetime contracts](./src/20_api.inc)
 - [Memory sizing, error handling and portability](./docs/SAFETY.md)
+- [ESP32-C5 latency and memory results](./docs/ESP32-C5.md) and [test harness](./examples/esp32c5/README.md)
 - [Builds, test coverage and remaining limits](./docs/QUALIFICATION.md)
 - [Test results and compatibility with biscuit-auth 7.0.0](./tests/conformance/README.md)
 

@@ -23,6 +23,8 @@ Run `make tiny` to check the reduced profile. See the [provider tests](./provide
 
 See [memory measurements](./docs/SAFETY.md#measured-profiles) for the profile comparison and the Linux 32-bit and Wasmtime execution checks.
 
+For embedded changes, follow the [ESP32-C5 qualification guide](./examples/esp32c5/README.md). Run `make esp32c5-report-test` on a host and `make esp32c5` with ESP-IDF 6.1.1. Keep device logs and build artifacts in the ignored build directory. Hardware measurements require a dedicated board.
+
 ## Edit the library
 
 Change the fragments in [src](./src/). The [generator](./tools/amalgamate.py) defines their order. A new fragment needs an entry there.

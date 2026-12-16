@@ -333,6 +333,15 @@ example-wasm: $(HEADER) | $(BUILD)
 	    $(WASMTIME) $(BUILD)/crypto.wasm; \
 	done
 
+# Optional board qualification. These commands do not open serial ports.
+.PHONY: esp32c5 esp32c5-report-test
+esp32c5-report-test:
+	@$(PYTHON) examples/esp32c5/test_report.py
+
+esp32c5: check-amalgamation esp32c5-report-test
+	@$(PYTHON) examples/esp32c5/build.py
+	@$(PYTHON) examples/esp32c5/report.py
+
 # Independent consumer with no project-specific arithmetic or aliasing flags.
 .PHONY: example
 example: $(HEADER) | $(BUILD)
@@ -500,11 +509,11 @@ lint: check-amalgamation format-check tidy cppcheck invariants check-metrics \
 
 .PHONY: format
 format:
-	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c
+	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c
 
 .PHONY: format-check
 format-check:
-	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c
+	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c
 
 # ---------------------------------------------------------------------------
 # Measurements

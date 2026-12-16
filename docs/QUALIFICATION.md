@@ -1,8 +1,20 @@
 # Experimental qualification report
 
+## 0.9.0 ESP32-C5 qualification
+
+The [0.9.0 milestone](https://github.com/davlgd/biscuits.h/milestone/9) compares three standalone builds on one ESP32-C5HR8. The generated header has SHA-256 `f550a0a5444f7c35aa482bebad9130856b8031a96aebb77a6e1d275d5df35abc`. All three images use the tiny profile. They link the same Wi-Fi and UDP workload, even during the offline phase.
+
+| ESP-IDF 6.1.1, ESP32-C5 | Application binary, bytes |
+| --- | ---: |
+| Default | 864,816 |
+| ref10 full | 909,904 |
+| ref10 compact | 880,320 |
+
+The sizes are local application binary file lengths. They exclude the bootloader and partition table. The previous minimal application used a different workload and configuration. See the [on-board results](./ESP32-C5.md) for latency, internal heap and stack headroom and the [protocol](../examples/esp32c5/README.md) to repeat the measurements.
+
 ## 0.8.0 standalone ref10
 
-The [0.8.0 milestone](https://github.com/davlgd/biscuits.h/milestone/8) adds four opt-in [build configurations](./MIGRATION.md#upgrade-from-070-to-080). The generated header has SHA-256 `e142e9fa8cec974ee46d7df0dd1edc2dbd2e5016dbad43c3a7a2b58499d1cef2`. It grew from 370,874 to 619,851 bytes because it contains both representations and their tables. Only the selected implementation is compiled. The default remains TweetNaCl pending on-device qualification and a separate decision about acceptance rules.
+The [0.8.0 milestone](https://github.com/davlgd/biscuits.h/milestone/8) adds four opt-in [build configurations](./MIGRATION.md#upgrade-from-070-to-080). The generated header has SHA-256 `e142e9fa8cec974ee46d7df0dd1edc2dbd2e5016dbad43c3a7a2b58499d1cef2`. It grew from 370,874 to 619,851 bytes because it contains both representations and their tables. Only the selected implementation is compiled. TweetNaCl remains the default. Changing the default requires a separate decision about acceptance rules.
 
 Each ref10 configuration passed the [crypto tests](../tests/unit/test_crypto.c), including public key derivation from RFC 8032 examples, multipart verification and rejection cases. Optimized and ASan/UBSan builds matched both Ed25519 suites with default and tiny settings on macOS arm64. The largest tiny arena reservation was 31,536 bytes. Each configuration passed the symbol and direct-call checks. The deepest estimated public path on this host was 6,144 bytes, in policy evaluation.
 
@@ -74,4 +86,4 @@ The [provider checks](../providers/README.md) add eight ephemeral cases with P-3
 
 Use the [one-call API](../src/20_api.inc) with an explicit root, algorithms and limits. Keep the token, request, execution buffer and callback data separate. Grant access only for `BS_OK` with `BS_DECISION_ALLOW`. A caller using the low-level API must implement its own policy and revocation path.
 
-The tests cover sample semantics. Differences remain in [deserialization limits](./SAFETY.md#decode-limits), byte-oriented regular expressions, diagnostics and resource accounting. There is no physical-device qualification, general proof of memory safety or post-quantum profile. The [0.6.0 milestone](https://github.com/davlgd/biscuits.h/milestone/6) adds a separate consumer build and configuration checks. See the [migration guide](./MIGRATION.md) for the application API baseline and remaining decisions before 1.0.
+The tests cover sample semantics. Differences remain in [deserialization limits](./SAFETY.md#decode-limits), byte-oriented regular expressions, diagnostics and resource accounting. Physical testing covers two inputs on one ESP32-C5. There is no general proof of memory safety or post-quantum profile. The [0.6.0 milestone](https://github.com/davlgd/biscuits.h/milestone/6) adds a separate consumer build and configuration checks. See the [migration guide](./MIGRATION.md) for the application API baseline and remaining decisions before 1.0.
