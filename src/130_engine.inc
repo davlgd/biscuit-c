@@ -59,6 +59,7 @@ static int bs_fact_same(bs_world *w, const bs_fact *a, const bs_fact *b) {
  * takes the fact's value. Anything else must be equal outright. On failure
  * the caller truncates the binding list back to its mark, which is why
  * nothing needs undoing here. */
+/* Return a negative result on exhaustion. A limit is never a non-match. */
 static int bs_unify(bs_world *w, const bs_predicate *p, const bs_fact *f,
                     bs_binding *binds, size_t *count, size_t cap) {
   uint32_t i;
@@ -84,7 +85,7 @@ static int bs_unify(bs_world *w, const bs_predicate *p, const bs_fact *f,
       }
       if (!bound) {
         if (*count >= cap) {
-          return 0; /* more distinct variables than this build will bind */
+          return -1; /* more distinct variables than this build will bind */
         }
         binds[*count].sym = pt.as.sym;
         binds[*count].value = ft;
@@ -283,11 +284,18 @@ static bs_status bs_solver_next(bs_world *w, const bs_rule *r, bs_solver *s,
         s->frames[s->level].fact++;
         continue;
       }
-      if (!bs_unify(w, p, f, s->binds, &s->bind_count,
-                    (size_t)BS_MAX_BINDINGS)) {
-        s->bind_count = mark;
-        s->frames[s->level].fact++;
-        continue;
+      {
+        int match = bs_unify(w, p, f, s->binds, &s->bind_count,
+                             (size_t)BS_MAX_BINDINGS);
+        if (match < 0) {
+          s->done = 1;
+          return BS_ERR_LIMIT;
+        }
+        if (!match) {
+          s->bind_count = mark;
+          s->frames[s->level].fact++;
+          continue;
+        }
       }
       s->frames[s->level].bind_mark = mark;
       s->frames[s->level].origin = prev | f->origin;

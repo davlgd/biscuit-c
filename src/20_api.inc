@@ -851,6 +851,23 @@ typedef struct bs_function {
   void *ctx;
 } bs_function;
 
+/* Typed authorizer facts. Names, arrays and byte ranges are borrowed through
+ * the call. Strings are interned as data, never interpreted as Datalog. */
+typedef struct bs_value {
+  uint8_t kind; /* BS_T_STRING, BYTES, DATE, INTEGER, BOOL or NULL */
+  union {
+    bs_span data; /* string or binary */
+    int64_t integer;
+    uint64_t date;
+    int boolean; /* 0 or 1 */
+  } as;
+} bs_value;
+typedef struct bs_context_fact {
+  bs_span name;
+  const bs_value *values;
+  size_t count;
+} bs_context_fact;
+
 typedef struct bs_request {
   unsigned int algorithms; /* BS_ALLOW_* mask. Zero disables every scheme. */
   unsigned int
@@ -865,7 +882,23 @@ typedef struct bs_request {
   size_t revoked_count;
   const bs_function *functions;
   size_t function_count;
+  const bs_context_fact *context;
+  size_t context_count;
 } bs_request;
+
+/* Owned primary identifier. Verifies the entire chain and proof using request
+ * root, token, algorithm and size limits. Does not authorize or check
+ * revocation. The output must be disjoint from scratch and inputs. It is zero
+ * on failure. */
+typedef struct bs_revocation_id {
+  uint8_t bytes[BS_EC_MAX_DER];
+  size_t length;
+} bs_revocation_id;
+BS_API BS_MUST_USE bs_status bs_verified_revocation_id(const bs_request *r,
+                                                       size_t block,
+                                                       void *storage,
+                                                       size_t capacity,
+                                                       bs_revocation_id *out);
 
 typedef enum bs_decision_kind {
   BS_DECISION_ERROR = 0,

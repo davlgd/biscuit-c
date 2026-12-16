@@ -301,6 +301,8 @@ PROFILE_CFLAGS ?= $(CFLAGS_RELEASE)
 .PHONY: micro
 MICRO_FLAGS := -DBS_TEST_MICRO -DBS_PARSE_SCRATCH=16 -DBS_RE_MAX_INSTS=48 -DBS_MAX_BINDINGS=16
 micro: $(HEADER) samples-v7
+	@$(CC) $(PROFILE_CFLAGS) $(MICRO_FLAGS) tests/unit/test_request.c -o $(BUILD)/micro-request
+	@$(BUILD)/micro-request
 	@$(CC) $(PROFILE_CFLAGS) $(MICRO_FLAGS) $(SHIM_SRC) -o $(BUILD)/profile-micro
 	@set -e; for suite in $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples; do \
 	    SHIM_TRACE=1 $(PYTHON) tests/conformance/run.py --ed25519-only --shim $(BUILD)/profile-micro --samples $$suite; \
