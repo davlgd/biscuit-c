@@ -83,11 +83,37 @@ class Workshop(unittest.TestCase):
         with self.assertRaises(ValueError):
             issue({"action": "issue", "rights": ["open"]}, self.public)
 
+    def test_restrictions(self):
+        team = self.child(self.root, "team")
+        reader = self.child(team, "reader")
+        self.assertEqual(reader["profile"]["rights"], ["read"])
+        self.assertEqual(team["profile"]["rights"], ["read", "record"])
+        local = self.child(reader, "A")
+        imported = issue({"action": "inspect", "token": local["token"]}, self.public)
+        self.assertEqual(imported["profile"]["checks"], ["team", "reader", "A"])
+        for rule in ["team", "reader", "A", "B"]:
+            with self.assertRaises(ValueError):
+                self.child(imported, rule)
+        for rule in ["saved", "window"]:
+            with self.assertRaises(ValueError):
+                self.child(self.child(imported, rule), rule)
+        for rights in [["read"], ["open"], ["record"], ["read", "record"]]:
+            grant = issue({"action": "issue", "rights": rights})
+            with self.assertRaises(ValueError):
+                self.child(grant, "team")
+            if rights != ["read", "record"]:
+                with self.assertRaises(ValueError):
+                    self.child(grant, "reader")
+        sibling = self.child(self.root, "B")
+        self.assertEqual(sibling["profile"]["checks"], ["B"])
+
     def test_context(self):
         root = self.root
         read = issue({"action": "issue", "rights": ["read"]})
         self.expect("open", read, "deny")
-        self.expect("record", self.child(read, "team"), "deny")
+        with self.assertRaises(ValueError):
+            self.child(read, "team")
+        self.expect("record", self.child(read, "A"), "deny")
         team = self.child(root, "team")
         self.expect("open", team, "deny")
         reader = self.child(team, "reader")
