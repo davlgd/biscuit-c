@@ -96,6 +96,23 @@ static void test_request(void) {
       d = bs_verify_and_authorize_ex(&q, storage, sizeof storage, &info);
       CHECK(d.status == BS_ERR_ARGUMENT && info.stage == BS_STAGE_CONTEXT);
       op.kind = BS_T_STRING;
+      {
+        const char dates[] = "allow if reading(1970-01-01T00:00:00Z, null);";
+        values[1].as.boolean = 2;
+        d = bs_verify_and_authorize(&q, storage, sizeof storage);
+        CHECK(d.status == BS_ERR_ARGUMENT);
+        values[0].kind = BS_T_DATE;
+        values[0].as.date = 0U;
+        values[1].kind = BS_T_NULL;
+        q.authorizer = bs_span_make(dates, sizeof dates - 1U);
+        d = bs_verify_and_authorize(&q, storage, sizeof storage);
+        CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+        q.limits.max_syms = 0U;
+        d = bs_verify_and_authorize_ex(&q, storage, sizeof storage, &info);
+        CHECK(d.status == BS_ERR_NOMEM &&
+              info.pressure.resource == BS_RESOURCE_SYMBOLS);
+        q.limits = bs_limits_default();
+      }
       facts[1].values = NULL;
       d = bs_verify_and_authorize(&q, storage, sizeof storage);
       CHECK(d.status == BS_ERR_ARGUMENT);

@@ -75,6 +75,10 @@ Treat any failure as a refusal. In particular, an exhausted arena or typed pool 
 
 The [ESP32-C5 measurements](./ESP32-C5.md) separate the fixed arena allocation, its peak reservation, free internal heap and unused task stack. Keep the 32 KiB arena budget when reproducing that test. Two example tokens cannot establish a smaller general limit.
 
+### Micro profile
+
+Run `make micro CC=clang`. Use `bs_limits_micro()` with all three settings `-DBS_PARSE_SCRATCH=16 -DBS_RE_MAX_INSTS=48 -DBS_MAX_BINDINGS=16`. These settings affect the whole build. The pools reserve 220 terms, 144 operations, 42 expressions, 30 predicates, 10 extra symbols, 30 facts, 41 rules, 40 checks and five policies. Iteration and work limits keep their default values. On macOS arm64 both Ed25519 suites peaked at 28,168 bytes in an aligned 28 KiB arena. That leaves 504 bytes for these examples. Smaller programs can still exceed individual limits. Keep the 32 KiB profile when the extra capacity matters.
+
 ### Portability checks
 
 The [example](../examples/authorize.c) reads a 390-byte fixture into a separate 4,096-byte host buffer. The two policy texts occupy 70 and 72 bytes before terminators. Its request and decision occupy 200 and 32 bytes respectively on arm64. Compile with `BS_TEST_REPORT` to print the values and with `BS_TEST_SMALL` to select the reduced pools.
@@ -91,6 +95,10 @@ Both targets check read and write decisions for each profile and report pointer 
 - A pool can return `BS_ERR_NOMEM` even when some arena bytes remain.
 - Treat writer overflow as a failed rendering. Discard the entire output.
 - Never grant access after an error, a denial or a missing policy.
+
+### Inspect a decision
+
+Use [the extended request API](./MIGRATION.md#source-changes) for an optional separate diagnostic output. It is overwritten on every call. Read `stage` with the status and decision kind. The block index is valid only when `has_block` is set. `arena_capacity` excludes leading alignment loss. For a known allocation failure, `pressure` gives the resource, capacity and first unsatisfied end position in bytes for the arena or slots for a pool. Overflow saturates at `SIZE_MAX`. A symbol capacity includes seeded symbols. A first failure is only a lower bound. Keep checking the result after resizing. A zero resource means no specific allocation failure was attributed. Execution and compile-time limits can return `BS_ERR_LIMIT` instead.
 
 ## Bounded work
 

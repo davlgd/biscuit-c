@@ -490,6 +490,23 @@ int main(int argc, char **argv) {
     r.functions = &function;
     r.function_count = 1U;
     checked = bs_verify_and_authorize(&r, g_arena_buf, sizeof g_arena_buf);
+    /* The owned primary ID survives scratch reuse on every provider. */
+    {
+      bs_revocation_id copy;
+      bs_status verify = bs_verified_revocation_id(&r, 0U, g_arena_buf,
+                                                   sizeof g_arena_buf, &copy);
+      if (verify == BS_OK) {
+        bs_token parsed;
+        if (bs_arena_init(&arena, g_arena_buf, sizeof g_arena_buf) != BS_OK ||
+            bs_parse_limited(&arena, r.token, &parsed, r.algorithms,
+                             r.external_algorithms, r.max_blocks,
+                             r.root.alg) != BS_OK ||
+            !bs_span_eq(bs_span_make(copy.bytes, copy.length),
+                        bs_token_revocation_id(&parsed, 0U)))
+          return 2;
+      } else if (checked.status == BS_OK || copy.length != 0U)
+        return 2;
+    }
     if (probe) {
       if (checked.status != BS_OK) {
         (void)puts(error_kind(checked.status));

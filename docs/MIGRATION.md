@@ -8,6 +8,27 @@ Rebuild every translation unit. Full ref10 is now the standard bundled Ed25519 i
 
 Review the [acceptance differences](#upgrade-from-070-to-080) before upgrading. An input accepted by the older verifier may now fail. Never retry a rejection under another profile. The [0.9.0 board measurements](./ESP32-C5.md) found an extra 45,088 bytes of application flash for full ref10 over TweetNaCl. Recheck storage on your target.
 
+### Source changes
+
+`bs_request`, `bs_arena`, `bs_world` and `bs_symtab` grew. Do not mix objects built against earlier headers. Use `bs_request_default()` and the public initialization functions. The existing `bs_decision` and one-call entry point keep their signatures and semantics. Exceeding the solver's binding capacity now reports `BS_ERR_LIMIT` and ends evaluation.
+
+Pass trusted request facts through `request.context` and `context_count`. This example supplies the operation independently of the policy text.
+
+```c
+bs_value op = {0};
+op.kind = BS_T_STRING;
+op.as.data = bs_span_make("read", 4);
+bs_context_fact fact = {bs_span_make("operation", 9), &op, 1};
+request.context = &fact;
+request.context_count = 1;
+bs_diagnostics info;
+bs_decision decision = bs_verify_and_authorize_ex(&request, storage, capacity, &info);
+```
+
+Names, arrays and byte ranges stay alive and immutable until return. Each fact uses one fact slot, its own run of terms and any new symbols. Strings, bytes, integers, unsigned dates in seconds, boolean values 0 or 1 and null are supported. Each entry has authorizer origin. Only the application chooses predicate names and authoritative values. A value is data even if it contains quotes or a zero byte.
+
+Use `bs_verified_revocation_id(&request, block, storage, capacity, &id)` with a separate `bs_revocation_id id`. It validates the chain and proof under the configured root, limits and algorithm masks and copies the zero-based block's primary signature. It neither evaluates policy nor applies the revocation list. Check `BS_OK` before using `bs_span_make(id.bytes, id.length)`. The ID survives input and scratch reuse. Its span borrows the ID. The provider continues to match alternative ECDSA encodings during authorization.
+
 ## Upgrade from 0.8.0 to 0.9.0
 
 Replace the header and rebuild all translation units. Only the version constants changed in the distributed header. The [ESP32-C5 harness](../examples/esp32c5/README.md) is a separate example. The default verifier, pool sizes, application API and ref10 switches are unchanged.

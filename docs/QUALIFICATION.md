@@ -1,5 +1,11 @@
 # Experimental qualification report
 
+## 0.10.0 profile and request changes
+
+Full ref10 is the standard build. See [migration](./MIGRATION.md#upgrade-from-090-to-0100) and [micro limits](./SAFETY.md#micro-profile). The 0.9.0 hardware comparison below uses the older defaults. Its full and legacy arithmetic are still available.
+
+On macOS arm64, a local instrumented Clang build at -O2 timed `bs_world_parse` inside the one-call path on the sealed example with tiny pools, 32 parser scratch entries and 64 regex instructions. Three series each alternated 10,000 read and write decisions. The policy parser used 3.50 to 3.83 ms out of 936 to 962 ms per series, about 0.4% including clock overhead. This single short policy cannot predict costs for longer policies. A prepared world would retain token-specific symbol indices, scopes and borrowed storage. The library keeps per-request parsing and supports typed facts separately.
+
 ## 0.9.0 ESP32-C5 qualification
 
 The [0.9.0 milestone](https://github.com/davlgd/biscuits.h/milestone/9) compares three standalone builds on one ESP32-C5HR8. The generated header has SHA-256 `f550a0a5444f7c35aa482bebad9130856b8031a96aebb77a6e1d275d5df35abc`. All three images use the tiny profile. They link the same Wi-Fi and UDP workload, even during the offline phase.

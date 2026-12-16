@@ -4,7 +4,7 @@ biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates 
 
 The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
-**0.10.0 retains the [0.6.0 application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**0.10.0 changes the default verifier and extends the [application API](./docs/MIGRATION.md). Rebuild all translation units.** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
 The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
@@ -64,7 +64,7 @@ The lower-level `bs_authorize` evaluates an already prepared world. Its separate
 
 ## Size
 
-For smaller working buffers, try `bs_limits_small()` or the [32 KiB configuration](./docs/SAFETY.md#tiny-profile). See the [measured profiles](./docs/SAFETY.md#measured-profiles) for pool sizes, peak usage and portability checks.
+See the [28 KiB micro profile](./docs/SAFETY.md#micro-profile) for tightly constrained workloads. For larger working buffers, try `bs_limits_small()` or the [32 KiB configuration](./docs/SAFETY.md#tiny-profile). See the [measured profiles](./docs/SAFETY.md#measured-profiles) for pool sizes, peak usage and portability checks.
 
 These figures describe the generated source. Measure the [compiled object and stack](./CONTRIBUTING.md#check-your-change) on your target.
 
