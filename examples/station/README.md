@@ -42,7 +42,7 @@ Wait for startup, then follow [Show the demo](#show-the-demo).
 
 ## Optional on-board RGB feedback
 
-The default image leaves the LED pin alone. Use the optional image only on boards with a GRB addressable pixel wired to GPIO27 and no other device on that pin. The [ESP32-C5-DevKitC-1 guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html) documents this pin. The USB product name identifies the interface and cannot confirm the wiring. Use the same installation precautions as above.
+The default image leaves the LED pin alone. Use the optional image only on boards with an addressable pixel wired to GPIO27 and no other device on that pin. The [ESP32-C5-DevKitC-1 guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html) documents this pin. The USB product name identifies the interface and cannot confirm the wiring. The tested board uses RGB byte order. A GRB pixel will swap red and green. Use the same installation precautions as above.
 
 ```sh
 make station-rgb

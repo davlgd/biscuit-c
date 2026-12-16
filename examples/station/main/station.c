@@ -43,7 +43,7 @@ static int last;
 #ifdef STATION_RGB
 #include "driver/rmt_tx.h"
 
-/* Optional single GRB pixel on GPIO27. Only app_main submits transactions.
+/* Optional single RGB pixel on GPIO27. Only app_main submits transactions.
  * The static payload stays valid if a transmission times out. In that case
  * disable further submissions and leave the USB decision authoritative. */
 static rmt_channel_handle_t light;
@@ -55,8 +55,8 @@ static void color(uint8_t red, uint8_t green, uint8_t blue) {
   static uint8_t pixel[3];
   if (!enabled)
     return;
-  pixel[0] = green;
-  pixel[1] = red;
+  pixel[0] = red;
+  pixel[1] = green;
   pixel[2] = blue;
   const rmt_transmit_config_t tx = {.loop_count = 0};
   if (rmt_transmit(light, encoder, pixel, sizeof pixel, &tx) != ESP_OK ||
