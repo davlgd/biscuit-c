@@ -3,13 +3,36 @@ const $ = (s) => document.querySelector(s);
 const all = (s) => [...document.querySelectorAll(s)];
 const text = (s, value) => ($(s).textContent = value);
 const rules = {
-  team: "Équipe",
+  team: "Lecture et enregistrement",
   reader: "Lecture seule",
   window: "Fenêtre ouverte",
   saved: "Mesure requise",
   A: "Station A",
   B: "Station B",
 };
+const explanation = {
+  team: "Retire le droit d’ouvrir la fenêtre.",
+  reader: "Retire toute autre opération.",
+  window: "Exige une fenêtre de 30 s déjà ouverte.",
+  saved: "Exige une mesure en mémoire.",
+  A: "Utilisable uniquement sur A.",
+  B: "Utilisable uniquement sur B.",
+};
+const reasons = {
+  duplicate: "Restriction déjà présente",
+  station: "Station incompatible",
+  empty: "Ne laisserait aucun droit",
+  unchanged: "Ne réduit pas les droits",
+  unknown: "Règle non reconnue",
+};
+const labels = {
+  read: "lire",
+  record: "enregistrer",
+  open: "ouvrir la fenêtre",
+};
+let phase = "issue",
+  pending = null,
+  snapshot = null;
 const ops = {
   read: "Lecture",
   record: "Enregistrement",
@@ -73,6 +96,7 @@ function run(fn) {
     alertUser("");
     controls();
     try {
+      if (pending) await pending;
       await fn();
     } catch (e) {
       alertUser(
@@ -88,56 +112,114 @@ function run(fn) {
 }
 function controls() {
   for (const b of all("button")) b.disabled = busy;
-  for (const b of all("[data-rule],#seal"))
+  for (const b of all("[data-step]")) {
+    b.disabled = busy || (!current && b.dataset.step !== "issue");
+    if (b.dataset.step === phase) b.setAttribute("aria-current", "step");
+    else b.removeAttribute("aria-current");
+  }
+  $("#tree").disabled = busy;
+  $("#seal").disabled = busy || !current || current.sealed;
+  for (const b of all("[data-rule]")) {
+    const key = b.dataset.rule;
+    const why = current?.profile.disabled[key];
     b.disabled =
       busy ||
       !current ||
       current.sealed ||
-      (b.dataset.rule && current.blocks.length >= 6);
+      blocked(current) ||
+      current.blocks.length >= 6 ||
+      Boolean(why);
+    b.lastChild.textContent = why ? reasons[why] : explanation[key];
+  }
   for (const b of all("[data-op],#loop,#revoke"))
     b.disabled = busy || !current || !connected;
   $("#clear").disabled = busy || !connected;
   $("#issue").disabled = busy || !$("fieldset :checked");
   $("#next").disabled = busy || !connected;
 }
+function setPhase(value) {
+  phase = value;
+  for (const b of all("[data-step]"))
+    $("#" + b.dataset.step + "-panel").hidden = b.dataset.step !== value;
+  controls();
+}
+for (const button of all("[data-step]"))
+  button.onclick = () => setPhase(button.dataset.step);
+$("#proceed").onclick = () => setPhase("share");
+$("#parent").onclick = () => select(current.parent);
+$("#tree").onchange = () => select(nodes[Number($("#tree").value)]);
 function drawTree() {
   const tree = $("#tree");
   tree.replaceChildren();
   function branch(parent, depth) {
     for (const node of nodes.filter((n) => n.parent === parent)) {
-      const button = create(
-        "button",
-        node.name + (node.sealed ? " · scellé" : ""),
+      const opt = create(
+        "option",
+        "\u00a0\u00a0".repeat(depth) +
+          (depth ? "↳ " : "") +
+          node.name +
+          (node.sealed ? " · scellé" : "") +
+          (blocked(node) ? " · révoqué" : "") +
+          " · " +
+          last(node).slice(0, 8),
       );
-      button.setAttribute("aria-current", String(node === current));
-      button.prepend(
-        create("span", depth ? "  ".repeat(depth - 1) + "└" : "●"),
-      );
-      button.classList.toggle("revoked", blocked(node));
-      button.onclick = () => select(node);
-      tree.append(button);
+      opt.value = String(nodes.indexOf(node));
+      opt.selected = node === current;
+      tree.append(opt);
       branch(node, depth + 1);
     }
   }
   branch(null, 0);
 }
-function select(node) {
+function select(node, move = true) {
   current = node;
   drawTree();
-  $("#active").hidden = false;
-  $("#empty").hidden = true;
-  text("#name", node.name);
+  $("#choice").hidden = false;
+  $("#parent").hidden = !node.parent;
+  if (move) $("#chain").open = false;
+  if ($("#status").textContent === "En attente")
+    text("#detail", "Choisis une action pour tester les droits de ce jeton.");
+  text("#target", "Jeton actif · " + node.name);
   text(
     "#meta",
-    (node.sealed ? "Scellé" : "Ouvert") + " · " + node.bytes + " o",
+    node.blocks.length +
+      (node.blocks.length === 1 ? " bloc signé · " : " blocs signés · ") +
+      (node.sealed ? "scellé" : "ouvert") +
+      " · " +
+      node.bytes +
+      " o",
+  );
+  const profile = node.profile;
+  text(
+    "#rights",
+    profile.known
+      ? "Droits conservés · " + profile.rights.map((k) => labels[k]).join(", ")
+      : "Consulte les blocs signés de ce jeton importé.",
+  );
+  text(
+    "#conditions",
+    blocked(node)
+      ? "Branche révoquée"
+      : profile.checks
+          .filter((k) => !["team", "reader"].includes(k))
+          .map((k) => rules[k])
+          .join(" · "),
   );
   text(
     "#limit",
     node.sealed
-      ? "Copie finale. Sceller conserve les mêmes blocs et identifiants de révocation."
-      : node.blocks.length === 6
-        ? "Limite de six blocs atteinte."
-        : "Un enfant conserve toutes les restrictions de son parent.",
+      ? "Cette copie est scellée. Sélectionne un jeton ouvert pour continuer."
+      : blocked(node)
+        ? "La station a révoqué cette branche."
+        : !profile.known
+          ? "Cette chaîne sort du modèle de l’Atelier. Choisis une autre branche."
+          : node.blocks.length === 6
+            ? "Limite de six blocs atteinte."
+            : "Chaque choix ajoute un bloc à une copie du jeton actif. Le parent garde ses droits. Pour créer une autre branche, resélectionne le parent.",
+  );
+  text(
+    "#save",
+    node.sealed ? "Exporter la copie scellée" : "Exporter le jeton ouvert",
   );
   $("#blocks").replaceChildren();
   node.blocks.forEach(({ source, id }, i) => {
@@ -155,8 +237,9 @@ function select(node) {
     );
     $("#blocks").append(block);
   });
-  $("#blocks").scrollTop = $("#blocks").scrollHeight;
-  controls();
+  if (move) setPhase(node.sealed ? "share" : "restrict");
+  else controls();
+  renderActivity();
 }
 async function make(action, data, label, parent = null) {
   if (nodes.length >= 64)
@@ -185,7 +268,11 @@ async function make(action, data, label, parent = null) {
       nodes.find((n) => !n.sealed && last(n) === ancestor) ||
       null;
   }
-  const node = { ...token, parent, name: label + " " + (nodes.length + 1) };
+  const node = {
+    ...token,
+    parent,
+    name: "N° " + (nodes.length + 1) + " · " + label,
+  };
   nodes.push(node);
   select(node);
   return node;
@@ -219,8 +306,10 @@ $("#issue").onclick = run(() =>
 );
 $("fieldset").onchange = controls;
 for (const [rule, label] of Object.entries(rules)) {
-  const b = create("button", label);
+  const b = create("button", "");
+  b.append(create("strong", label), create("span", explanation[rule]));
   b.dataset.rule = rule;
+  // Re-selecting a parent deliberately creates a separate, revocable sibling.
   b.onclick = run(() => append(current, rule));
   $("#rules").append(b);
 }
@@ -310,17 +399,21 @@ async function board(op, node = current) {
     text("#status", "État inconnu");
     text("#detail", "Relis la station avant de réessayer.");
     text("#entries", "Liste indisponible");
+    staleActivity();
     text("#info", "Reconnecter USB");
     $("#info").classList.remove("ok");
     throw e;
   }
   connection(d, op === "loop");
-  if (op === "info") return d;
+  if (op === "info") {
+    await refreshActivity();
+    return d;
+  }
   const status = d.status,
     ok = ["allow", "stored", "cleared", "duplicate"].includes(status);
   if (["stored", "duplicate"].includes(status)) revoked.add(last(node));
   if (status === "cleared") revoked.clear();
-  if (current) select(current);
+  if (current) select(current, false);
   const title = op === "clear" ? "USB" : node.name;
   const result = names[status] || "Décision inconnue";
   text("#op", title + " · " + ops[op]);
@@ -340,25 +433,14 @@ async function board(op, node = current) {
     detail =
       op === "open"
         ? "Fenêtre ouverte pour tous les jetons admissibles."
-        : temp(d.temp) +
+        : "Puce ≈ " +
+          temp(d.temp) +
           " · " +
           d.count +
-          " mesure(s) en mémoire" +
+          (d.count > 1 ? " mesures en mémoire" : " mesure en mémoire") +
           (d.count ? " · Dernière enregistrée " + temp(d.last) : "");
   text("#detail", detail);
-  const row = create("tr", "");
-  for (const value of [
-    new Date().toLocaleTimeString("fr-FR"),
-    title,
-    ops[op],
-    result,
-    d.us ? (d.us / 1000).toFixed(1) + " ms" : "—",
-    d.peak ? d.peak + " o" : "—",
-    d.stack + " o",
-  ])
-    row.append(create("td", value));
-  $("#history").prepend(row);
-  if ($("#history").children.length > 20) $("#history").lastChild.remove();
+  await refreshActivity();
   return d;
 }
 for (const b of all("[data-op]")) b.onclick = run(() => board(b.dataset.op));
@@ -491,5 +573,130 @@ $("#next").onclick = run(async () => {
   } else guide();
 });
 
+function renderActivity() {
+  if (!snapshot) return;
+  const { events, received } = snapshot;
+  const visible = events.filter(
+    (e) => !$("#remote").checked || e.via === "HTTP",
+  );
+  const log = $("#history");
+  const latest = events.find((e) => e.via === "HTTP");
+  $("#latest").hidden = !latest || Boolean(snapshot.stale);
+  if (latest)
+    text(
+      "#latest",
+      "Dernier accès HTTP · " +
+        new Date(received - latest.age).toLocaleTimeString("fr-FR") +
+        " · " +
+        ops[latest.op] +
+        " · " +
+        names[latest.status] +
+        (latest.ref ? " · " + latest.ref.slice(0, 8) : "") +
+        " ↘",
+    );
+  const expanded = new Set(
+    [...log.querySelectorAll("details[open]")].map((e) => e.dataset.item),
+  );
+  log.replaceChildren();
+  if (!visible.length)
+    log.append(
+      create(
+        "p",
+        $("#remote").checked
+          ? "Aucune requête HTTP récente."
+          : "Aucune décision depuis le démarrage.",
+      ),
+    );
+  for (const e of visible) {
+    const row = create("details", "");
+    const local = nodes.filter((n) => e.ref && last(n).startsWith(e.ref));
+    const unique = new Set(local.map(last)).size === 1;
+    const label = unique
+      ? local[0].name
+      : e.ref
+        ? "Autre jeton"
+        : e.op === "clear"
+          ? "Administration"
+          : "Non vérifié";
+    const when = new Date(received - e.age).toLocaleTimeString("fr-FR");
+    row.dataset.item = [when, e.via, e.ref, e.op, e.us].join("/");
+    row.open = expanded.has(row.dataset.item);
+    const title = create("summary", "");
+    title.append(
+      create("span", when + " · " + e.via),
+      create(
+        "strong",
+        ops[e.op] +
+          " · " +
+          (names[e.status] || "Erreur") +
+          (e.temp === null ? "" : " · ≈ " + temp(e.temp)),
+      ),
+      create("span", label + (e.ref ? " · " + e.ref.slice(0, 8) : "")),
+    );
+    row.className =
+      e.status === "allow"
+        ? "success"
+        : [
+              "revoked",
+              "deny",
+              "invalid",
+              "error",
+              "sensor",
+              "storage",
+              "full",
+            ].includes(e.status)
+          ? "failure"
+          : "";
+    row.append(
+      title,
+      create(
+        "p",
+        (e.ref ? "Bloc " + e.ref + " · " : "") +
+          (e.us
+            ? (e.us / 1000).toFixed(1) + " ms · Arène " + e.peak + " o · "
+            : "") +
+          "Pile libre min. " +
+          e.stack +
+          " o",
+      ),
+    );
+    log.append(row);
+  }
+}
+$("#remote").onchange = renderActivity;
+async function refreshActivity() {
+  try {
+    const d = await request("activity");
+    if (!Array.isArray(d.events)) throw Error();
+    connection(d, false);
+    snapshot = { events: d.events, received: Date.now() };
+    renderActivity();
+    text(
+      "#sync",
+      "USB et HTTP · " +
+        d.events.length +
+        " / 20 décisions · " +
+        new Date().toLocaleTimeString("fr-FR"),
+    );
+  } catch {
+    staleActivity();
+  }
+}
+function staleActivity() {
+  if (snapshot) snapshot.stale = true;
+  $("#latest").hidden = true;
+  text(
+    "#sync",
+    "Journal indisponible. Les lignes précédentes peuvent être anciennes.",
+  );
+}
+// Do not race a user action for the only serial port. A failed operation
+// is never submitted again by polling.
+setInterval(() => {
+  if (!busy && !pending && connected && !document.hidden)
+    pending = refreshActivity().finally(() => {
+      pending = null;
+    });
+}, 2500);
 controls();
 $("#info").click();

@@ -15,9 +15,21 @@ build/atelier-venv/bin/python examples/atelier/demo.py --port "$PORT"
 
 1. Select **Créer un parcours guidé**. The Rust issuer creates a new authority and five children. The tree shows parentage. Expand the blocks to see signed Datalog and the first ten hexadecimal characters of each block identifier.
 2. Follow the ten actions. The team records a sample. Its reader fails to record and can read the unchanged count. A grant for the other station fails. The owner opens a 30-second window for the visitor. The board evaluates the window at request start using its monotonic clock. If you miss it, repeat the opening step.
-3. Confirm revocation over USB. The reader inherits the revoked team block. A sibling that requires a saved sample still works. Reloading the page drops the in-memory tree and log. It leaves board state intact. The struck-through branches show revocations observed by this tab only.
-4. Experiment with a new grant. Select any starting rights and choose **Émettre un Biscuit**. **Équipe** restricts the operation to read or record. Other children can require read-only use, a window, an existing measurement or station A or B. Restrictions accumulate. No child gains new rights.
-5. **Sceller une copie** creates a final node. **Exporter** saves the selected token as base64url text. Keep open files private. A holder can delegate offline with the public verification key and the open token. **Importer** checks the token against this issuer and shows its blocks. Import parents first to link branches in the tree. Revoking a block also revokes every sealed copy with that block.
+3. Confirm revocation over USB. The reader inherits the revoked team block. A sibling that requires a saved sample still works. The guide can then create a fresh, independent read-only grant for the phone.
+
+### Explore the three steps
+
+1. **Émettre** signs a new independent grant with the rights you choose. To start from an existing file, choose **Importer un fichier**. The selected grant is shown by the station. Selecting another grant changes which token will be presented on the next action.
+2. **Restreindre** adds one signed block to a copy of the active grant. The parent stays unchanged. Select **Revenir au parent** to create a different branch. Repeating the same restriction from the parent creates an independently revocable sibling. The editor explains disabled choices. The issuer reconstructs its fixed vocabulary from the verified chain on every append, including after import. It rejects duplicate conditions, contradictory stations and operation checks that would leave zero rights or remove none. A read-and-record grant can still narrow to read-only. Other signed policies can be inspected, but the editor only extends chains it recognizes. The station makes the actual access decision.
+3. **Partager** presents a sealed copy by QR. **Sceller une copie** creates a final node with the same block identifiers. **Exporter** saves the selected token as base64url text. Keep open files private. A holder can delegate offline with the public verification key and the open token. Import parents first to link branches in the selector. Revoking a block also revokes every sealed copy with that block.
+
+### Watch the station
+
+**Journal de la station** shows the last 20 decisions in board RAM, newest first. The desktop reads a snapshot over USB every 2.5 seconds while visible and idle. Filter on **HTTP uniquement** to see phone requests and internal HTTP tests. The latest HTTP decision also appears on the station panel. All copies sharing the same terminal block share its displayed reference. A short reference helps match entries to local grants, never to people. The Mac estimates local times from elapsed time on the board. Expand a row for the full 16-digit display reference and diagnostics.
+
+Only successful reads and recordings include a temperature. The [internal sensor](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c5/api-reference/peripherals/temp_sensor.html) tracks changes inside the chip. Its approximate readings can exceed room temperature. No temperature offset is applied.
+
+Reloading the page drops the in-tab grants and local revocation markings. The board keeps its history until restart, even if the revocation list is cleared. The journal includes invalid tokens presented for a recognized operation. It excludes polls and transport frames discarded before dispatch. It stores no bearer tokens. The C5 reserves 1,288 bytes for the ring and 4,109 bytes for the USB response separately from its 32 KiB authorization arena. HTTP clients cannot fetch the journal.
 
 With RGB enabled, a successful read or opening flashes green. A saved sample flashes blue, a refusal or error red, and a revoked grant purple. The returned decision is authoritative. After a lost response check the count before trying a write again. The bridge never retries an action automatically.
 

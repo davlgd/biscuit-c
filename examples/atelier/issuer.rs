@@ -45,6 +45,95 @@ fn init() -> Result<()> {
     Ok(())
 }
 
+const RULES: [(&str, &str); 6] = [
+    ("reader", "check if operation(\"read\");"),
+    (
+        "team",
+        "check if operation(\"read\") or operation(\"record\");",
+    ),
+    ("window", "check if window(\"open\");"),
+    ("saved", "check if saved(true);"),
+    ("A", "check if station(\"A\");"),
+    ("B", "check if station(\"B\");"),
+];
+
+// Recognize only the workshop's fixed vocabulary, reconstructed from verified
+// blocks even on import. This describes the editor, never a station decision.
+#[derive(Default)]
+struct Profile {
+    rights: Vec<&'static str>,
+    checks: Vec<&'static str>,
+    known: bool,
+}
+
+impl Profile {
+    fn read(token: &Biscuit) -> Result<Self> {
+        let mut profile = Self::default();
+        for line in token.print_block_source(0)?.lines() {
+            let code = match line.trim() {
+                "right(\"read\");" => "read",
+                "right(\"record\");" => "record",
+                "right(\"open\");" => "open",
+                _ => return Ok(Self::default()),
+            };
+            profile.rights.push(code);
+        }
+        profile.known = !profile.rights.is_empty();
+        for i in 1..token.block_count() {
+            let source = token.print_block_source(i)?;
+            let Some(&(name, _)) = RULES.iter().find(|(_, rule)| *rule == source.trim()) else {
+                return Ok(Self::default());
+            };
+            if profile.reason(name).is_some() {
+                return Ok(Self::default());
+            }
+            profile.rights.retain(|op| allows(name, op));
+            profile.checks.push(name);
+        }
+        Ok(profile)
+    }
+
+    fn reason(&self, name: &str) -> Option<&'static str> {
+        if !self.known {
+            return Some("unknown");
+        }
+        if self.checks.contains(&name) {
+            return Some("duplicate");
+        }
+        if matches!(name, "A" | "B") && self.checks.iter().any(|k| matches!(*k, "A" | "B")) {
+            return Some("station");
+        }
+        if matches!(name, "reader" | "team") {
+            let left = self.rights.iter().filter(|op| allows(name, op)).count();
+            if left == 0 {
+                return Some("empty");
+            }
+            if left == self.rights.len() {
+                return Some("unchanged");
+            }
+        }
+        None
+    }
+
+    fn describe(&self) -> Value {
+        let mut reasons = json!({});
+        for (name, _) in RULES {
+            if let Some(reason) = self.reason(name) {
+                reasons[name] = json!(reason);
+            }
+        }
+        json!({"known":self.known,"rights":self.rights,"checks":self.checks,"disabled":reasons})
+    }
+}
+
+fn allows(name: &str, op: &str) -> bool {
+    match name {
+        "reader" => op == "read",
+        "team" => op == "read" || op == "record",
+        _ => true,
+    }
+}
+
 fn process(req: Value) -> Result<Value> {
     let public = PublicKey::from_bytes(&fs::read("public.bin")?, Algorithm::Ed25519)?;
     let action = req["action"].as_str().ok_or("missing action")?;
@@ -78,16 +167,16 @@ fn process(req: Value) -> Result<Value> {
                 if parent.block_count() >= 6 {
                     return Err("block limit".into());
                 }
-                let rule = match req["rule"].as_str() {
-                    Some("reader") => "check if operation(\"read\");",
-                    Some("team") => "check if operation(\"read\") or operation(\"record\");",
-                    Some("window") => "check if window(\"open\");",
-                    Some("saved") => "check if saved(true);",
-                    Some("A") => "check if station(\"A\");",
-                    Some("B") => "check if station(\"B\");",
-                    _ => return Err("invalid check".into()),
-                };
-                parent.append(BlockBuilder::new().code(rule)?)?
+                let name = req["rule"].as_str().ok_or("missing check")?;
+                let (_, rule) = RULES
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .ok_or("invalid check")?;
+                let profile = Profile::read(&parent)?;
+                if profile.reason(name).is_some() {
+                    return Err("not a useful restriction".into());
+                }
+                parent.append(BlockBuilder::new().code(*rule)?)?
             }
             _ => return Err("invalid request".into()),
         }
@@ -105,7 +194,7 @@ fn process(req: Value) -> Result<Value> {
     }
     Ok(
         json!({"sealed":sealed,"token":token.to_base64()?,"share":share.to_base64()?,
-              "blocks":blocks,"bytes":bytes.len()}),
+              "blocks":blocks,"bytes":bytes.len(),"profile":Profile::read(&token)?.describe()}),
     )
 }
 

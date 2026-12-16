@@ -36,11 +36,76 @@ static bool public_op(const char *op) {
   return !strcmp(op, "read") || !strcmp(op, "record") || !strcmp(op, "open");
 }
 
-static const char *remember(const bs_request *r, size_t block) {
+enum { HISTORY = 20, ACTIVITY_BYTES = 4096, PREFIX = 8 };
+typedef struct {
+  uint64_t at, us;
+  size_t peak;
+  unsigned stack;
+  int reading;
+  bool show, usb;
+  char op[7], status[10], ref[2 * PREFIX + 1];
+} event_row;
+
+static struct {
+  event_row rows[HISTORY];
+  size_t next, count;
+} history;
+
+/* A display hint only. Never compare a truncated ID to authorize or revoke. */
+static void display_id(char *ref, const uint8_t *bytes) {
+  static const char digits[] = "0123456789abcdef";
+  for (size_t i = 0; i < PREFIX; i++) {
+    ref[2 * i] = digits[bytes[i] >> 4];
+    ref[2 * i + 1] = digits[bytes[i] & 15];
+  }
+  ref[2 * PREFIX] = 0;
+}
+
+/* The caller owns a dedicated USB buffer. Snapshot under the station lock,
+ * release it before sending, never consume entries on read. */
+static size_t activity(char *buf, size_t cap) {
+  uint64_t now = clock_us();
+  int len =
+      snprintf(buf, cap,
+               "{\"status\":\"activity\",\"station\":\"%s\",\"entries\":%zu,"
+               "\"fault\":%d,\"window\":%" PRIu64 ",\"events\":[",
+               station, list.count, (int)storage_fault,
+               now < deadline ? (deadline - now) / 1000 : 0);
+  if (len < 0 || (size_t)len >= cap)
+    return 0;
+  size_t used = (size_t)len;
+  for (size_t i = 0; i < history.count; i++) {
+    const event_row *e =
+        &history.rows[(history.next + HISTORY - 1 - i) % HISTORY];
+    char temp[16] = "null";
+    if (e->show) {
+      len = snprintf(temp, sizeof temp, "%d", e->reading);
+      if (len < 0 || (size_t)len >= sizeof temp)
+        return 0;
+    }
+    len = snprintf(buf + used, cap - used,
+                   "%s{\"age\":%" PRIu64
+                   ",\"via\":\"%s\",\"op\":\"%s\",\"status\":\"%s\","
+                   "\"ref\":\"%s\",\"temp\":%s,\"us\":%" PRIu64
+                   ",\"peak\":%zu,\"stack\":%u}",
+                   i ? "," : "", (now - e->at) / 1000, e->usb ? "USB" : "HTTP",
+                   e->op, e->status, e->ref, temp, e->us, e->peak, e->stack);
+    if (len < 0 || (size_t)len >= cap - used)
+      return 0;
+    used += (size_t)len;
+  }
+  if (cap - used < 3)
+    return 0;
+  memcpy(buf + used, "]}", 3);
+  return used + 2;
+}
+
+static const char *remember(const bs_request *r, size_t block, char *ref) {
   bs_revocation_id id;
   if (bs_verified_revocation_id(r, block, workspace, CAPACITY, &id) != BS_OK ||
       id.length != ID_LEN)
     return "invalid";
+  display_id(ref, id.bytes);
   for (size_t i = 0; i < list.count; i++)
     if (!memcmp(list.ids[i], id.bytes, ID_LEN))
       return "duplicate";
@@ -70,6 +135,7 @@ typedef struct {
   uint64_t us;
   int reading;
   bool show;
+  char ref[2 * PREFIX + 1];
 } result;
 
 /* Only the USB command loop may submit management operations. */
@@ -114,7 +180,12 @@ static const char *act(const char *op, bs_span text, bool usb, result *out) {
   req.algorithms = BS_ALLOW_ED25519;
   req.external_algorithms = 0;
   if (revoke)
-    return remember(&req, token.block_count - 1);
+    return remember(&req, token.block_count - 1, out->ref);
+  bs_span id = bs_token_revocation_id(&token, token.block_count - 1);
+  if (id.n != ID_LEN)
+    return "invalid";
+  uint8_t prefix[PREFIX];
+  memcpy(prefix, id.p, sizeof prefix);
   bs_span denied[MAX_IDS];
   for (size_t i = 0; i < list.count; i++)
     denied[i] = bs_span_make(list.ids[i], ID_LEN);
@@ -142,6 +213,8 @@ static const char *act(const char *op, bs_span text, bool usb, result *out) {
   bs_decision d = out->decision;
   if (d.status != BS_OK)
     return "error";
+  /* Only publish the copied prefix once this same input has verified. */
+  display_id(out->ref, prefix);
   if (d.kind == BS_DECISION_REVOKED)
     return "revoked";
   if (d.kind != BS_DECISION_ALLOW || !d.has_policy || d.policy ||
@@ -172,6 +245,25 @@ static size_t execute(const char *op, bs_span token_text, bool usb,
   if (strcmp(op, "info"))
     indicator(status, op);
   uint64_t now = clock_us();
+  if (public_op(op) ||
+      (usb && (!strcmp(op, "revoke") || !strcmp(op, "clear")))) {
+    event_row *e = &history.rows[history.next];
+    if (strlen(op) < sizeof e->op && strlen(status) < sizeof e->status) {
+      *e = (event_row){.at = now,
+                       .us = r.us,
+                       .peak = r.decision.arena_peak,
+                       .stack = stack_free(),
+                       .reading = r.show ? r.reading : 0,
+                       .show = r.show,
+                       .usb = usb};
+      memcpy(e->op, op, strlen(op) + 1);
+      memcpy(e->status, status, strlen(status) + 1);
+      memcpy(e->ref, r.ref, sizeof r.ref);
+      history.next = (history.next + 1) % HISTORY;
+      if (history.count < HISTORY)
+        history.count++;
+    }
+  }
   int len = snprintf(
       reply, REPLY,
       "{\"station\":\"%s\",\"status\":\"%s\",\"temp\":%d,\"last\":%d,"

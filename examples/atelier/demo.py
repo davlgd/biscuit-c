@@ -55,7 +55,7 @@ def connect(port):
 def call(link, op="info", token=""):
     if op in PUBLIC or op in ("revoke", "loop"):
         check_text(token)
-    elif (op, token) not in (("info", ""), ("clear", "CLEAR")):
+    elif (op, token) not in (("info", ""), ("activity", ""), ("clear", "CLEAR")):
         raise ValueError("invalid command")
     nonce = secrets.token_hex(4)
     frame = f"\nA1 {nonce} {op} {token}\n".encode("ascii")
@@ -66,7 +66,7 @@ def call(link, op="info", token=""):
     prefix = f"A1 {nonce} ".encode("ascii")
     while time.monotonic() < deadline:
         data += link.readline(512)
-        if len(data) > 512:
+        if len(data) > (4109 if op == "activity" else 512):
             raise OSError("oversize response")
         if not data.endswith(b"\n"):
             continue
@@ -80,6 +80,7 @@ def call(link, op="info", token=""):
                 raise OSError("unknown outcome")
             valid = {
                 "info": ("ready",),
+                "activity": ("activity",),
                 "clear": ("cleared", "storage"),
                 "revoke": ("stored", "duplicate", "full", "storage", "invalid"),
             }

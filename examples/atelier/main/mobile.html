@@ -95,7 +95,10 @@
   </style>
   <header><mark>B</mark>Biscuit / ESP32-C5</header>
   <h1>Station autonome</h1>
-  <small>Température interne de la puce · Réseau local</small>
+  <small
+    >Le capteur mesure la puce. La température ambiante peut être
+    différente.</small
+  >
   <section aria-live="polite">
     <b id="decision">En attente</b>
     <div id="detail">Présente un Biscuit scellé.</div>
@@ -209,7 +212,8 @@
             text =
               b.dataset.op === "open"
                 ? "Fenêtre ouverte pour 30 s"
-                : (d.temp / 10).toFixed(1) +
+                : "Puce ≈ " +
+                  (d.temp / 10).toFixed(1).replace(".", ",") +
                   " °C · " +
                   d.count +
                   " mesure(s) en mémoire";
