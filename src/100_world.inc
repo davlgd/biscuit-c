@@ -64,15 +64,15 @@ BS_API bs_limits bs_limits_micro(void) {
   return l;
 }
 
-static bs_status bs_pool_full(bs_world *w, bs_resource resource, size_t cap,
-                              size_t used, size_t add) {
+static void bs_pool_full(bs_world *w, bs_resource resource, size_t cap,
+                         size_t used, size_t add) {
   if (w->pressure.resource == BS_RESOURCE_NONE) {
     w->pressure.resource = resource;
     w->pressure.capacity = cap;
-    if (!bs_size_add(used, add, &w->pressure.required))
+    if (!bs_size_add(used, add, &w->pressure.required)) {
       w->pressure.required = SIZE_MAX;
+    }
   }
-  return BS_ERR_NOMEM;
 }
 
 /* Spend units of the evaluation's work budget.

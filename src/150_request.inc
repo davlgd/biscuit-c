@@ -48,8 +48,9 @@ static int bs_record_size(size_t n) {
 static bs_status bs_request_chain(const bs_request *r, bs_arena *a,
                                   bs_token *token, bs_diagnostics *info) {
   bs_status st;
-  if (r == NULL || r->token.p == NULL || r->root.key.p == NULL)
+  if (r == NULL || r->token.p == NULL || r->root.key.p == NULL) {
     return BS_ERR_ARGUMENT;
+  }
   if (((r->algorithms | r->external_algorithms) & ~BS_KNOWN_ALGORITHMS) != 0U) {
     return BS_ERR_ARGUMENT;
   }
@@ -83,20 +84,25 @@ BS_API bs_status bs_verified_revocation_id(const bs_request *r, size_t block,
   bs_token token;
   bs_span id;
   bs_status st;
-  if (out == NULL)
+  if (out == NULL) {
     return BS_ERR_ARGUMENT;
+  }
   memset(out, 0, sizeof *out);
   st = bs_arena_init(&arena, storage, capacity);
-  if (st != BS_OK)
+  if (st != BS_OK) {
     return st;
+  }
   st = bs_request_chain(r, &arena, &token, &info);
-  if (st != BS_OK)
+  if (st != BS_OK) {
     return st;
-  if (block >= token.block_count)
+  }
+  if (block >= token.block_count) {
     return BS_ERR_ARGUMENT;
+  }
   id = bs_token_revocation_id(&token, block);
-  if (!id.p || !bs_record_size(id.n) || id.n > sizeof out->bytes)
+  if (!id.p || !bs_record_size(id.n) || id.n > sizeof out->bytes) {
     return BS_ERR_MALFORMED;
+  }
   memcpy(out->bytes, id.p, id.n);
   out->length = id.n;
   return BS_OK;
@@ -108,15 +114,18 @@ static bs_status bs_context_value(bs_symtab *syms, const bs_value *value,
   switch (value->kind) {
   case BS_T_STRING:
   case BS_T_BYTES:
-    if (value->as.data.n != 0U && !value->as.data.p)
+    if (value->as.data.n != 0U && !value->as.data.p) {
       return BS_ERR_ARGUMENT;
-    if (value->kind == BS_T_STRING)
+    }
+    if (value->kind == BS_T_STRING) {
       return bs_symtab_intern(syms, value->as.data, &out->as.sym);
+    }
     out->as.bytes = value->as.data;
     break;
   case BS_T_BOOL:
-    if (value->as.boolean != 0 && value->as.boolean != 1)
+    if (value->as.boolean != 0 && value->as.boolean != 1) {
       return BS_ERR_ARGUMENT;
+    }
     out->as.boolean = value->as.boolean;
     break;
   case BS_T_INTEGER:
@@ -141,21 +150,27 @@ static bs_status bs_request_context(const bs_request *r, bs_world *w,
     bs_fact fact = {0};
     size_t j;
     bs_status st;
-    if (!c->name.p || !c->name.n || (c->count && !c->values))
+    if (!c->name.p || !c->name.n || (c->count && !c->values)) {
       return BS_ERR_ARGUMENT;
-    if (w->fact_count >= w->fact_cap)
-      return bs_pool_full(w, BS_RESOURCE_FACTS, w->fact_cap, w->fact_count, 1U);
+    }
+    if (w->fact_count >= w->fact_cap) {
+      bs_pool_full(w, BS_RESOURCE_FACTS, w->fact_cap, w->fact_count, 1U);
+      return BS_ERR_NOMEM;
+    }
     st = bs_symtab_intern(syms, c->name, &fact.pred.name);
-    if (st != BS_OK)
+    if (st != BS_OK) {
       return st;
+    }
     st = bs_pool_reserve_terms(w, c->count, &fact.pred.at);
-    if (st != BS_OK)
+    if (st != BS_OK) {
       return st;
+    }
     fact.pred.count = (uint32_t)c->count;
     for (j = 0; j < c->count; ++j) {
       st = bs_context_value(syms, &c->values[j], &w->terms[fact.pred.at + j]);
-      if (st != BS_OK)
+      if (st != BS_OK) {
         return st;
+      }
     }
     fact.origin = BS_ORIGIN_AUTHORIZER;
     w->facts[w->fact_count++] = fact;
@@ -176,11 +191,13 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
   if (r == NULL || r->authorizer.p == NULL ||
       (r->revoked_count > 0U && r->revoked == NULL) ||
       (r->context_count > 0U && r->context == NULL) ||
-      (r->function_count > 0U && r->functions == NULL))
+      (r->function_count > 0U && r->functions == NULL)) {
     return BS_ERR_ARGUMENT;
+  }
   st = bs_request_chain(r, a, &token, info);
-  if (st != BS_OK)
+  if (st != BS_OK) {
     return st;
+  }
   info->stage = BS_STAGE_REVOCATION;
   for (i = 0; i < r->revoked_count; i++) {
     if (r->revoked[i].p == NULL || !bs_record_size(r->revoked[i].n)) {
@@ -320,8 +337,9 @@ BS_API bs_decision bs_verify_and_authorize_ex(const bs_request *r,
       info.pressure.required = arena.failed_end;
     }
   }
-  if (diagnostics != NULL)
+  if (diagnostics != NULL) {
     *diagnostics = info;
+  }
   return result;
 }
 

@@ -72,6 +72,7 @@ The [reference driver](../tests/conformance/differential.rs) uses the upstream c
 | Cases matching Rust | Specification | Version 7 samples |
 | --- | ---: | ---: |
 | Ed25519, default pools | 48 of 50 | 50 of 54 |
+| Ed25519, explicit TweetNaCl | 48 of 50 | 50 of 54 |
 | Ed25519, small pools | 48 of 50 | 50 of 54 |
 | Ed25519, each of four ref10 builds | 48 of 50 | 50 of 54 |
 | Ed25519 and P-384 | 48 of 50 | 52 of 54 |

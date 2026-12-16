@@ -502,10 +502,12 @@ int main(int argc, char **argv) {
                              r.external_algorithms, r.max_blocks,
                              r.root.alg) != BS_OK ||
             !bs_span_eq(bs_span_make(copy.bytes, copy.length),
-                        bs_token_revocation_id(&parsed, 0U)))
+                        bs_token_revocation_id(&parsed, 0U))) {
           return 2;
-      } else if (checked.status == BS_OK || copy.length != 0U)
+        }
+      } else if (checked.status == BS_OK || copy.length != 0U) {
         return 2;
+      }
     }
     if (probe) {
       if (checked.status != BS_OK) {

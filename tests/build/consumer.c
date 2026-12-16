@@ -15,8 +15,9 @@ int main(void) {
       extended.status != BS_ERR_ARGUMENT || info.stage != BS_STAGE_INPUT ||
       bs_verified_revocation_id(&request, 0U, NULL, 0U, &id) !=
           BS_ERR_ARGUMENT ||
-      id.length != 0U)
+      id.length != 0U) {
     return EXIT_FAILURE;
+  }
   if (request.algorithms != BS_ALLOW_ED25519 ||
       request.max_blocks != BS_MAX_BLOCKS ||
       request.limits.max_terms != defaults.max_terms ||
