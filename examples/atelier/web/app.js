@@ -381,7 +381,8 @@ function guide() {
 }
 $("#tour").onclick = run(async () => {
   $("#guide").hidden = true;
-  if (nodes.length > 58)
+  // Six tour nodes plus the optional independent phone grant.
+  if (nodes.length + 7 > 64)
     throw Error("Recharge la page après avoir exporté les jetons à garder.");
   const info = await board("info");
   if (info.entries >= 16 || info.fault)

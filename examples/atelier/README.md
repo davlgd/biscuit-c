@@ -30,7 +30,7 @@ With RGB enabled, a successful read or opening flashes green. A saved sample fla
 
 ## Build from the repository root
 
-Use a Unix host with Python 3, Rust and Cargo, Clang, Make and the [project prerequisites](../../CONTRIBUTING.md). The host build uses the checked biscuit-auth 7.0.0 archive and its lockfile. Only this example uses Rust, Python and QR generation. The firmware verifies with the standard single header.
+Use a Unix host with Python 3.10 or later, Rust and Cargo, Clang, Make and the [project prerequisites](../../CONTRIBUTING.md). The host build uses the checked biscuit-auth 7.0.0 archive and its lockfile. Only this example uses Rust, Python and QR generation. The firmware verifies with the standard single header.
 
 ```sh
 python3 -m venv build/atelier-venv

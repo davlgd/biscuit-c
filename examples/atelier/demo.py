@@ -188,4 +188,7 @@ if __name__ == "__main__":
         server.gate = Lock()
         server.link = link
         print(f"http://{ADDRESS}/")
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
