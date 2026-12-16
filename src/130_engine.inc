@@ -404,7 +404,7 @@ static bs_status bs_rule_apply(bs_world *w, bs_symtab *syms, bs_arena *a,
       continue;
     }
     if (w->fact_count >= w->fact_cap) {
-      return BS_ERR_NOMEM;
+      return bs_pool_full(w, BS_RESOURCE_FACTS, w->fact_cap, w->fact_count, 1U);
     }
     w->facts[w->fact_count] = candidate;
     w->fact_count++;

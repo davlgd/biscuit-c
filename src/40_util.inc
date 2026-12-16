@@ -261,18 +261,20 @@ BS_API bs_status bs_arena_init(bs_arena *a, void *buf, size_t cap) {
   a->off = 0U;
   a->peak = 0U;
   a->failed = 0;
+  a->failed_end = 0U;
   return BS_OK;
 }
 
 BS_API void *bs_arena_alloc(bs_arena *a, size_t size, size_t align) {
   size_t start;
-  size_t end;
+  size_t end = SIZE_MAX;
 
   if (a == NULL || a->failed) {
     return NULL;
   }
   if (!bs_is_pow2(align) || align > BS_ALIGN_MAX) {
     a->failed = 1;
+    a->failed_end = SIZE_MAX;
     return NULL;
   }
   /* A zero-size request still yields a distinct address, so two live objects
@@ -289,6 +291,7 @@ BS_API void *bs_arena_alloc(bs_arena *a, size_t size, size_t align) {
   if (!bs_size_align_up(a->off, align, &start) ||
       !bs_size_add(start, size, &end) || start > end || end > a->cap) {
     a->failed = 1;
+    a->failed_end = end;
     return NULL;
   }
 
@@ -305,8 +308,9 @@ BS_API void *bs_arena_array(bs_arena *a, size_t n, size_t size, size_t align) {
   size_t total;
   void *p;
   if (!bs_size_mul(n, size, &total)) {
-    if (a != NULL) {
+    if (a != NULL && !a->failed) {
       a->failed = 1;
+      a->failed_end = SIZE_MAX;
     }
     return NULL;
   }
@@ -335,6 +339,7 @@ BS_API void bs_arena_reset(bs_arena *a) {
   }
   a->off = 0U;
   a->failed = 0;
+  a->failed_end = 0U;
   /* peak is deliberately kept: it is what tells a caller how big the buffer
    * had to be across the whole workload, not just the current pass. */
 }

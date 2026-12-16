@@ -24,7 +24,10 @@ static const char *const CAPABILITIES[] = {
 };
 
 /* Use identical pool limits in both API paths on each run. */
-#ifdef BS_TEST_TINY
+#ifdef BS_TEST_MICRO
+static uint8_t g_arena_buf[28 * 1024];
+#define SHIM_LIMITS bs_limits_micro
+#elif defined(BS_TEST_TINY)
 static uint8_t g_arena_buf[32 * 1024];
 #define SHIM_LIMITS bs_limits_tiny
 #elif defined(BS_TEST_SMALL)

@@ -585,7 +585,8 @@ static bs_status bs_p_close_over(bs_parser *p, bs_op *out, size_t *n,
   op.as.closure.at = (uint32_t)p->w->sym_count;
   if (count > 0U) {
     if (p->w->sym_count >= p->w->sym_cap) {
-      return BS_ERR_NOMEM;
+      return bs_pool_full(p->w, BS_RESOURCE_PARAMS, p->w->sym_cap,
+                          p->w->sym_count, 1U);
     }
     p->w->syms[p->w->sym_count] = param;
     p->w->sym_count++;
@@ -1228,7 +1229,8 @@ static bs_status bs_p_queries(bs_parser *p, uint32_t *at, uint32_t *count) {
       return st;
     }
     if (p->w->rule_count >= p->w->rule_cap) {
-      return BS_ERR_NOMEM;
+      return bs_pool_full(p->w, BS_RESOURCE_RULES, p->w->rule_cap,
+                          p->w->rule_count, 1U);
     }
     slot = (uint32_t)p->w->rule_count;
     p->w->rules[slot] = r;
@@ -1305,7 +1307,8 @@ static bs_status bs_p_statement(bs_parser *p) {
       }
       c.from_text = 1;
       if (p->w->check_count >= p->w->check_cap) {
-        return BS_ERR_NOMEM;
+        return bs_pool_full(p->w, BS_RESOURCE_CHECKS, p->w->check_cap,
+                            p->w->check_count, 1U);
       }
       p->w->checks[p->w->check_count] = c;
       p->w->check_count++;
@@ -1336,7 +1339,8 @@ static bs_status bs_p_statement(bs_parser *p) {
     }
     pol.kind = kind;
     if (p->w->policy_count >= p->w->policy_cap) {
-      return BS_ERR_NOMEM;
+      return bs_pool_full(p->w, BS_RESOURCE_POLICIES, p->w->policy_cap,
+                          p->w->policy_count, 1U);
     }
     p->w->policies[p->w->policy_count] = pol;
     p->w->policy_count++;
@@ -1364,7 +1368,8 @@ static bs_status bs_p_statement(bs_parser *p) {
         return st;
       }
       if (p->w->rule_count >= p->w->rule_cap) {
-        return BS_ERR_NOMEM;
+        return bs_pool_full(p->w, BS_RESOURCE_RULES, p->w->rule_cap,
+                            p->w->rule_count, 1U);
       }
       p->w->rules[p->w->rule_count] = r;
       st = bs_rule_bound(p->w, &p->w->rules[p->w->rule_count]);
@@ -1387,7 +1392,8 @@ static bs_status bs_p_statement(bs_parser *p) {
       f.pred = head;
       f.origin = bs_p_self(p);
       if (p->w->fact_count >= p->w->fact_cap) {
-        return BS_ERR_NOMEM;
+        return bs_pool_full(p->w, BS_RESOURCE_FACTS, p->w->fact_cap,
+                            p->w->fact_count, 1U);
       }
       p->w->facts[p->w->fact_count] = f;
       p->w->fact_count++;

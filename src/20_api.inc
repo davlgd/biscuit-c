@@ -102,8 +102,9 @@ typedef struct bs_arena {
   uint8_t *base;
   size_t cap;
   size_t off;
-  size_t peak; /* high-water mark, to size buffers from real workloads */
-  int failed;  /* sticky exhaustion flag */
+  size_t peak;       /* high-water mark, to size buffers from real workloads */
+  int failed;        /* sticky exhaustion flag */
+  size_t failed_end; /* first unsuccessful end offset, SIZE_MAX on overflow */
 } bs_arena;
 
 /* Storage alignment budget for the library's scalar and pointer types. */
@@ -570,6 +571,28 @@ typedef struct bs_extern {
   void *ctx;
 } bs_extern;
 
+/* The first unsatisfied reservation, in bytes for the arena and slots for
+ * pools. required is a lower bound for this operation, not a sizing promise. */
+typedef enum bs_resource {
+  BS_RESOURCE_NONE,
+  BS_RESOURCE_ARENA,
+  BS_RESOURCE_TERMS,
+  BS_RESOURCE_OPS,
+  BS_RESOURCE_EXPRS,
+  BS_RESOURCE_PREDS,
+  BS_RESOURCE_PARAMS,
+  BS_RESOURCE_FACTS,
+  BS_RESOURCE_RULES,
+  BS_RESOURCE_CHECKS,
+  BS_RESOURCE_POLICIES,
+  BS_RESOURCE_SYMBOLS
+} bs_resource;
+typedef struct bs_pressure {
+  bs_resource resource;
+  size_t capacity;
+  size_t required;
+} bs_pressure;
+
 /* bs_limits sets each pool capacity at initialization. A pool can report
  * BS_ERR_NOMEM even when the arena has room left. */
 typedef struct bs_world {
@@ -617,6 +640,7 @@ typedef struct bs_world {
   const bs_extern *externs;
   size_t extern_count;
   size_t block_count;
+  bs_pressure pressure;
 } bs_world;
 
 /* ---------------------------------------------------------------------------
@@ -636,6 +660,7 @@ typedef struct bs_symtab {
   bs_span *entries;
   size_t count;
   size_t cap;
+  int exhausted;
 } bs_symtab;
 
 /* Reserve room for the seed plus `extra` new symbols. */
@@ -693,6 +718,8 @@ BS_API BS_MUST_USE bs_limits bs_limits_small(void);
 /* Smaller per-request pools. The 32 KiB example also limits parser and regex
  * scratch space at build time. See docs/SAFETY.md for the tested settings. */
 BS_API BS_MUST_USE bs_limits bs_limits_tiny(void);
+/* Measured with BS_PARSE_SCRATCH=16, BS_RE_MAX_INSTS=48, BS_MAX_BINDINGS=16. */
+BS_API BS_MUST_USE bs_limits bs_limits_micro(void);
 
 /* Reserve fixed-capacity pools. Later steps still need arena space for
  * temporary work and diagnostics. The world borrows tab. */
@@ -858,6 +885,35 @@ typedef struct bs_decision {
 } bs_decision;
 
 BS_API BS_MUST_USE bs_request bs_request_default(void);
+
+typedef enum bs_stage {
+  BS_STAGE_INPUT,
+  BS_STAGE_PARSE,
+  BS_STAGE_VERIFY,
+  BS_STAGE_REVOCATION,
+  BS_STAGE_TABLES,
+  BS_STAGE_POOLS,
+  BS_STAGE_FACTS,
+  BS_STAGE_LOGIC,
+  BS_STAGE_CONTEXT,
+  BS_STAGE_POLICY,
+  BS_STAGE_EVALUATE,
+  BS_STAGE_COMPLETE
+} bs_stage;
+
+typedef struct bs_diagnostics {
+  bs_stage stage;
+  size_t arena_capacity; /* usable bytes after alignment */
+  bs_pressure pressure;  /* set only for a known allocation failure */
+  size_t block;          /* zero-based, valid when has_block is set */
+  int has_block;
+} bs_diagnostics;
+
+/* Optional diagnostics are overwritten on every call. Keep the output
+ * separate from all request data, the arena and callbacks. */
+BS_API BS_MUST_USE bs_decision
+bs_verify_and_authorize_ex(const bs_request *r, void *storage, size_t capacity,
+                           bs_diagnostics *diagnostics);
 
 /* Use separate writable storage. Callbacks must not retain arena views.
  * Grant only on BS_OK and BS_DECISION_ALLOW. Other results also own their

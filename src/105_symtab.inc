@@ -34,6 +34,7 @@ BS_API bs_status bs_symtab_init(bs_symtab *t, bs_arena *a,
   t->entries = NULL;
   t->count = 0;
   t->cap = 0;
+  t->exhausted = 0;
 
   total = (seed == NULL) ? 0U : seed->count;
   if (!bs_size_add(total, extra, &total)) {
@@ -104,6 +105,7 @@ BS_API bs_status bs_symtab_intern(bs_symtab *t, bs_span text, uint64_t *out) {
   }
 
   if (t->count >= t->cap) {
+    t->exhausted = 1;
     return BS_ERR_NOMEM;
   }
   t->entries[t->count] = text;

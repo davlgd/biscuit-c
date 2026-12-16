@@ -24,8 +24,16 @@ static void check_capacity(const bs_request *r, uint8_t *buf, size_t len,
   capacity = (len - a.cap) + peak;
   d = bs_verify_and_authorize(r, buf, capacity);
   CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
-  d = bs_verify_and_authorize(r, buf, capacity - 1U);
-  CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+  {
+    bs_diagnostics info;
+    d = bs_verify_and_authorize_ex(r, buf, capacity - 1U, &info);
+    CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+    CHECK(info.pressure.resource == BS_RESOURCE_ARENA);
+    CHECK(info.arena_capacity == peak - 1U && info.pressure.required == peak);
+    d = bs_verify_and_authorize_ex(r, buf, capacity, &info);
+    CHECK(d.status == BS_OK && info.stage == BS_STAGE_COMPLETE &&
+          info.pressure.resource == BS_RESOURCE_NONE);
+  }
 }
 
 static void test_request(void) {
@@ -95,9 +103,25 @@ static void test_request(void) {
       CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
     }
 #endif
-    r.limits.max_terms = 1U;
-    d = bs_verify_and_authorize(&r, storage, sizeof storage);
-    CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+    {
+      bs_diagnostics info;
+      r.limits.max_terms = 1U;
+      d = bs_verify_and_authorize_ex(&r, storage, sizeof storage, &info);
+      CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+      CHECK(info.pressure.resource == BS_RESOURCE_TERMS &&
+            info.pressure.required > 1 && info.pressure.capacity == 1);
+      CHECK(info.stage == BS_STAGE_FACTS && info.has_block && info.block == 0);
+      r.limits = bs_limits_micro();
+      r.limits.max_policies = 0;
+      d = bs_verify_and_authorize_ex(&r, storage, sizeof storage, &info);
+      CHECK(d.status == BS_ERR_NOMEM && info.stage == BS_STAGE_POLICY &&
+            info.pressure.resource == BS_RESOURCE_POLICIES);
+      r.limits = bs_limits_micro();
+      r.limits.max_terms = SIZE_MAX;
+      d = bs_verify_and_authorize_ex(&r, storage, sizeof storage, &info);
+      CHECK(d.status == BS_ERR_NOMEM && info.pressure.required == SIZE_MAX &&
+            info.pressure.resource == BS_RESOURCE_ARENA);
+    }
   }
   r.limits = bs_limits_default();
   r.max_blocks = 2U;

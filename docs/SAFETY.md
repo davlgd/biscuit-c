@@ -56,7 +56,7 @@ Run `make profiles CC=clang` from the project root. Both profiles replay both [E
 
 ### Standalone ref10
 
-The [optional ref10 profiles](./MIGRATION.md#upgrade-from-070-to-080) use the same request pools. Their field elements, points and hash state are fixed-size local objects. The precomputed tables are read-only. Check where the linker places them on the target. All bundled profiles stream up to `BS_MAX_SIG_PARTS` message fragments without a variable-size stack buffer. Their total length plus 64 bytes must fit in the SHA-512 byte counter. The separate libsodium adapter has its own message limit. See [measurements and limitations](./QUALIFICATION.md#080-standalone-ref10).
+The [standard and compact profiles](./MIGRATION.md#upgrade-from-090-to-0100) use the same request pools. Their field elements, points and hash state are fixed-size local objects. The precomputed tables are read-only. Check where the linker places them on the target. All bundled profiles stream up to `BS_MAX_SIG_PARTS` message fragments without a variable-size stack buffer. Their total length plus 64 bytes must fit in the SHA-512 byte counter. The separate libsodium adapter has its own message limit. See [measurements and limitations](./QUALIFICATION.md#080-standalone-ref10).
 
 ### Tiny profile
 
