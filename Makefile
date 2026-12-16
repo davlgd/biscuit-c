@@ -531,11 +531,11 @@ lint: check-amalgamation format-check tidy cppcheck invariants check-metrics \
 
 .PHONY: format
 format:
-	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c
+	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c examples/station/main/pixel.h examples/atelier/host.c examples/atelier/main/main.c examples/atelier/main/core.h
 
 .PHONY: format-check
 format-check:
-	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c
+	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c examples/station/main/pixel.h examples/atelier/host.c examples/atelier/main/main.c examples/atelier/main/core.h
 
 # ---------------------------------------------------------------------------
 # Measurements
