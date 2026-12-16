@@ -32,9 +32,55 @@ static int last;
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#ifdef NDEBUG
+#error "Keep initialization checks enabled"
+#endif
 #if !defined(CONFIG_IDF_TARGET_ESP32C5) ||                                     \
     !defined(CONFIG_ESP_CONSOLE_SECONDARY_NONE)
 #error "Use ESP32-C5 with dedicated USB Serial/JTAG"
+#endif
+
+#ifdef STATION_RGB
+#include "driver/rmt_tx.h"
+
+/* Optional single GRB pixel on GPIO27. Only app_main submits transactions.
+ * The static payload stays valid if a transmission times out. In that case
+ * disable further submissions and leave the USB decision authoritative. */
+static rmt_channel_handle_t light;
+static rmt_encoder_handle_t encoder;
+static bool enabled;
+static uint64_t clear_at;
+
+static void color(uint8_t red, uint8_t green, uint8_t blue) {
+  static uint8_t pixel[3];
+  if (!enabled)
+    return;
+  pixel[0] = green;
+  pixel[1] = red;
+  pixel[2] = blue;
+  const rmt_transmit_config_t tx = {.loop_count = 0};
+  if (rmt_transmit(light, encoder, pixel, sizeof pixel, &tx) != ESP_OK ||
+      rmt_tx_wait_all_done(light, 100) != ESP_OK) {
+    enabled = false;
+  }
+}
+
+static void setup_light(void) {
+  const rmt_tx_channel_config_t tx = {.gpio_num = GPIO_NUM_27,
+                                      .clk_src = RMT_CLK_SRC_DEFAULT,
+                                      .resolution_hz = 10000000,
+                                      .mem_block_symbols = 48,
+                                      .trans_queue_depth = 1};
+  const rmt_bytes_encoder_config_t bits = {
+      .bit0 = {.level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9},
+      .bit1 = {.level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3},
+      .flags.msb_first = 1};
+  ESP_ERROR_CHECK(rmt_new_tx_channel(&tx, &light));
+  ESP_ERROR_CHECK(rmt_new_bytes_encoder(&bits, &encoder));
+  ESP_ERROR_CHECK(rmt_enable(light));
+  enabled = true;
+  color(0, 0, 0);
+}
 #endif
 
 static temperature_sensor_handle_t sensor;
@@ -162,6 +208,19 @@ static void evaluate(const char *id, enum operation op, size_t n) {
       }
     }
   }
+#if defined(ESP_PLATFORM) && defined(STATION_RGB)
+  if (op != OPS) {
+    if (strcmp(status, "revoked") == 0)
+      color(20, 0, 22);
+    else if (strcmp(status, "allow") != 0)
+      color(28, 0, 0);
+    else if (op == RECORD)
+      color(0, 0, 28);
+    else
+      color(0, 24, 0);
+    clear_at = now_us() + 1500000;
+  }
+#endif
   uint64_t now = now_us();
   char reply[256];
   int len = snprintf(reply, sizeof reply,
@@ -240,6 +299,9 @@ static void consume(uint8_t c) {
 
 #ifdef ESP_PLATFORM
 void app_main(void) {
+#ifdef STATION_RGB
+  setup_light();
+#endif
   temperature_sensor_config_t config =
       TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80);
   ESP_ERROR_CHECK(temperature_sensor_install(&config, &sensor));
@@ -254,6 +316,12 @@ void app_main(void) {
     int n = usb_serial_jtag_read_bytes(buf, sizeof buf, pdMS_TO_TICKS(100));
     for (int i = 0; i < n; ++i)
       consume(buf[i]);
+#ifdef STATION_RGB
+    if (clear_at && now_us() >= clear_at) {
+      color(0, 0, 0);
+      clear_at = 0;
+    }
+#endif
   }
 }
 #else
