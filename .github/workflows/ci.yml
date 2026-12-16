@@ -78,6 +78,24 @@ jobs:
             espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 \
             make esp32c5 station station-rgb
 
+  atelier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Issue Rust 7 grants and exercise two C stations
+        run: |
+          python3 -m pip install segno==1.6.6 pyserial==3.5
+          sh examples/atelier/issuer.sh
+          sh examples/atelier/test.sh
+      - name: Cross-build the standalone workshop with ESP-IDF 6.1.1
+        run: |
+          docker run --rm --network none -e STATION_RGB=ON -v "$PWD:/project:ro" -v "$PWD/build:/project/build" -w /project \
+            espressif/idf@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 \
+            sh examples/atelier/build.sh A
+
   portability:
     runs-on: ubuntu-latest
     steps:
