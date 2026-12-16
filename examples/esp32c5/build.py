@@ -11,8 +11,8 @@ ROOT = HERE.parents[1]
 OUT = ROOT / "build/esp32c5"
 SAMPLES = ROOT / "vendor/biscuit-spec/samples/current"
 PROFILES = {
-    "default": [],
-    "full": ["BISCUITS_REF10"],
+    "legacy": ["BISCUITS_TWEETNACL"],
+    "full": [],
     "compact": ["BISCUITS_REF10", "BISCUITS_REF10_COMPACT"],
 }
 EXPECTED = {

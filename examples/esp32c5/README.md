@@ -15,7 +15,7 @@ The [builder](./build.py) checks both public fixture digests and creates three i
 
 | Directory | Verification | Derivation of the open proof key |
 | --- | --- | --- |
-| `default` | TweetNaCl | TweetNaCl |
+| `legacy` | TweetNaCl | TweetNaCl |
 | `full` | ref10 25/26 | ref10 fixed-base table |
 | `compact` | ref10 25/26 | TweetNaCl |
 
@@ -26,8 +26,8 @@ Each build uses `bs_limits_tiny()`, `BS_PARSE_SCRATCH=32`, `BS_RE_MAX_INSTS=64` 
 Use an authorized, dedicated ESP32-C5 board with a suitable antenna, a USB data cable and at least 4 MiB of compatible flash. The single-app configuration writes the bootloader, partition table and application. Existing firmware and partition mappings will be replaced. Do not use a device whose contents must be preserved. The harness needs no full-chip erase. Do not publish serial identifiers, MAC addresses or unrelated boot output.
 
 1. Check the target, flash compatibility and serial port. Keep the same board and power supply for the three builds.
-2. Use ESP-IDF to flash each prepared project on the selected port and capture its 115200 baud console from reset. For example, from `build/esp32c5/default`, use `idf.py -p "$PORT" flash monitor`. Save one complete session per profile. Use the manifests from the exact images flashed. Rebuilding can change their identities.
-3. Save plain logs as `default.log`, `full.log` and `compact.log` in `build/esp32c5/logs`. Start at the `BS09 BEGIN` record and end with `BS09 END`. Discard a session if the device reset, printed an error or failed to finish. Never combine partial sessions.
+2. Use ESP-IDF to flash each prepared project on the selected port and capture its 115200 baud console from reset. For example, from `build/esp32c5/legacy`, use `idf.py -p "$PORT" flash monitor`. Save one complete session per profile. Use the manifests from the exact images flashed. Rebuilding can change their identities.
+3. Save plain logs as `legacy.log`, `full.log` and `compact.log` in `build/esp32c5/logs`. Start at the `BS09 BEGIN` record and end with `BS09 END`. Discard a session if the device reset, printed an error or failed to finish. Never combine partial sessions.
 4. From the repository root, validate the logs and write aggregates locally.
 
 ```sh

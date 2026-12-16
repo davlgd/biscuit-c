@@ -50,6 +50,31 @@ BS_API bs_limits bs_limits_tiny(void) {
   return l;
 }
 
+BS_API bs_limits bs_limits_micro(void) {
+  bs_limits l = bs_limits_default();
+  l.max_terms = 220U;
+  l.max_ops = 144U;
+  l.max_exprs = 42U;
+  l.max_preds = 30U;
+  l.max_syms = 10U;
+  l.max_facts = 30U;
+  l.max_rules = 41U;
+  l.max_checks = 40U;
+  l.max_policies = 5U;
+  return l;
+}
+
+static void bs_pool_full(bs_world *w, bs_resource resource, size_t cap,
+                         size_t used, size_t add) {
+  if (w->pressure.resource == BS_RESOURCE_NONE) {
+    w->pressure.resource = resource;
+    w->pressure.capacity = cap;
+    if (!bs_size_add(used, add, &w->pressure.required)) {
+      w->pressure.required = SIZE_MAX;
+    }
+  }
+}
+
 /* Spend units of the evaluation's work budget.
  *
  * Saturates at zero rather than wrapping, so a caller that forgets to check

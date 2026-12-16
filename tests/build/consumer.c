@@ -8,6 +8,16 @@ int main(void) {
   bs_limits defaults = bs_limits_default();
   bs_limits small = bs_limits_small();
   bs_limits tiny = bs_limits_tiny();
+  bs_diagnostics info;
+  bs_revocation_id id;
+  bs_decision extended = bs_verify_and_authorize_ex(&request, NULL, 0U, &info);
+  if (bs_limits_micro().max_terms >= tiny.max_terms ||
+      extended.status != BS_ERR_ARGUMENT || info.stage != BS_STAGE_INPUT ||
+      bs_verified_revocation_id(&request, 0U, NULL, 0U, &id) !=
+          BS_ERR_ARGUMENT ||
+      id.length != 0U) {
+    return EXIT_FAILURE;
+  }
   if (request.algorithms != BS_ALLOW_ED25519 ||
       request.max_blocks != BS_MAX_BLOCKS ||
       request.limits.max_terms != defaults.max_terms ||

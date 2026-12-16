@@ -3,7 +3,7 @@
  *
  * Copyright 2026 davlgd
  * Licensed under the Apache License, Version 2.0. See LICENSE.
- * Includes public domain TweetNaCl code and optional ISC-licensed
+ * Includes public domain TweetNaCl code and ISC-licensed
  * ref10 routines from libsodium. See the notice in 45_ref10.inc.
  *
  * GENERATED FILE -- do not edit. Sources live in src/, assembled by
@@ -159,10 +159,23 @@ extern "C" {
  * block's next key, which is what proves the chain was not truncated. */
 #ifndef BISCUITS_NO_BUNDLED_CRYPTO
 #define BS_BUNDLED_CRYPTO 1
+/* Test the actual C types. Preprocessor expressions would promote both
+ * operands to intmax_t. A negative bound also works in C99. */
+typedef char bs_require_arithmetic_int_shift[(-1 >> 1) == -1 ? 1 : -1];
+typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
 #endif
 
-/* Optional, self-contained ref10 verifier. Use the full fixed-base table
- * unless the caller prefers TweetNaCl derivation for open proofs. */
+/* Select the arithmetic once at build time. There is no runtime fallback. */
+#if defined(BISCUITS_TWEETNACL) &&                                             \
+    (defined(BISCUITS_NO_BUNDLED_CRYPTO) || defined(BISCUITS_REF10) ||         \
+     defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||               \
+     defined(BISCUITS_REF10_COMPACT))
+#error "BISCUITS_TWEETNACL conflicts with external or ref10 options"
+#endif
+#if defined(BS_BUNDLED_CRYPTO) && !defined(BISCUITS_TWEETNACL) &&              \
+    !defined(BISCUITS_REF10)
+#define BISCUITS_REF10 1
+#endif
 #if defined(BS_REF10_WIDE) || defined(BS_REF10_FULL)
 #error "BS_REF10_WIDE and BS_REF10_FULL are internal"
 #endif
@@ -174,8 +187,8 @@ extern "C" {
 #error "Select at most one ref10 limb width"
 #endif
 #include <limits.h>
-#if (-1 >> 1) != -1 || UINT_MAX != UINT32_MAX || INT_MIN != INT32_MIN
-#error "ref10 requires arithmetic signed right shifts and 32-bit int"
+#if UINT_MAX != UINT32_MAX || INT_MIN != INT32_MIN
+#error "ref10 requires a 32-bit two's complement int"
 #endif
 #ifndef BISCUITS_REF10_COMPACT
 #define BS_REF10_FULL 1
@@ -231,9 +244,9 @@ extern "C" {
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 9
+#define BS_VERSION_MINOR 10
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.9.0"
+#define BS_VERSION_STRING "0.10.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -330,8 +343,9 @@ typedef struct bs_arena {
   uint8_t *base;
   size_t cap;
   size_t off;
-  size_t peak; /* high-water mark, to size buffers from real workloads */
-  int failed;  /* sticky exhaustion flag */
+  size_t peak;       /* high-water mark, to size buffers from real workloads */
+  int failed;        /* sticky exhaustion flag */
+  size_t failed_end; /* first unsuccessful end offset, SIZE_MAX on overflow */
 } bs_arena;
 
 /* Storage alignment budget for the library's scalar and pointer types. */
@@ -798,6 +812,28 @@ typedef struct bs_extern {
   void *ctx;
 } bs_extern;
 
+/* The first unsatisfied reservation, in bytes for the arena and slots for
+ * pools. required is a lower bound for this operation, not a sizing promise. */
+typedef enum bs_resource {
+  BS_RESOURCE_NONE,
+  BS_RESOURCE_ARENA,
+  BS_RESOURCE_TERMS,
+  BS_RESOURCE_OPS,
+  BS_RESOURCE_EXPRS,
+  BS_RESOURCE_PREDS,
+  BS_RESOURCE_PARAMS,
+  BS_RESOURCE_FACTS,
+  BS_RESOURCE_RULES,
+  BS_RESOURCE_CHECKS,
+  BS_RESOURCE_POLICIES,
+  BS_RESOURCE_SYMBOLS
+} bs_resource;
+typedef struct bs_pressure {
+  bs_resource resource;
+  size_t capacity;
+  size_t required;
+} bs_pressure;
+
 /* bs_limits sets each pool capacity at initialization. A pool can report
  * BS_ERR_NOMEM even when the arena has room left. */
 typedef struct bs_world {
@@ -845,6 +881,7 @@ typedef struct bs_world {
   const bs_extern *externs;
   size_t extern_count;
   size_t block_count;
+  bs_pressure pressure;
 } bs_world;
 
 /* ---------------------------------------------------------------------------
@@ -864,6 +901,7 @@ typedef struct bs_symtab {
   bs_span *entries;
   size_t count;
   size_t cap;
+  int exhausted;
 } bs_symtab;
 
 /* Reserve room for the seed plus `extra` new symbols. */
@@ -921,6 +959,8 @@ BS_API BS_MUST_USE bs_limits bs_limits_small(void);
 /* Smaller per-request pools. The 32 KiB example also limits parser and regex
  * scratch space at build time. See docs/SAFETY.md for the tested settings. */
 BS_API BS_MUST_USE bs_limits bs_limits_tiny(void);
+/* Measured with BS_PARSE_SCRATCH=16, BS_RE_MAX_INSTS=48, BS_MAX_BINDINGS=16. */
+BS_API BS_MUST_USE bs_limits bs_limits_micro(void);
 
 /* Reserve fixed-capacity pools. Later steps still need arena space for
  * temporary work and diagnostics. The world borrows tab. */
@@ -1052,6 +1092,23 @@ typedef struct bs_function {
   void *ctx;
 } bs_function;
 
+/* Typed authorizer facts. Names, arrays and byte ranges are borrowed through
+ * the call. Strings are interned as data, never interpreted as Datalog. */
+typedef struct bs_value {
+  uint8_t kind; /* BS_T_STRING, BYTES, DATE, INTEGER, BOOL or NULL */
+  union {
+    bs_span data; /* string or binary */
+    int64_t integer;
+    uint64_t date;
+    int boolean; /* 0 or 1 */
+  } as;
+} bs_value;
+typedef struct bs_context_fact {
+  bs_span name;
+  const bs_value *values;
+  size_t count;
+} bs_context_fact;
+
 typedef struct bs_request {
   unsigned int algorithms; /* BS_ALLOW_* mask. Zero disables every scheme. */
   unsigned int
@@ -1066,7 +1123,23 @@ typedef struct bs_request {
   size_t revoked_count;
   const bs_function *functions;
   size_t function_count;
+  const bs_context_fact *context;
+  size_t context_count;
 } bs_request;
+
+/* Owned primary identifier. Verifies the entire chain and proof using request
+ * root, token, algorithm and size limits. Does not authorize or check
+ * revocation. The output must be disjoint from scratch and inputs. It is zero
+ * on failure. */
+typedef struct bs_revocation_id {
+  uint8_t bytes[BS_EC_MAX_DER];
+  size_t length;
+} bs_revocation_id;
+BS_API BS_MUST_USE bs_status bs_verified_revocation_id(const bs_request *r,
+                                                       size_t block,
+                                                       void *storage,
+                                                       size_t capacity,
+                                                       bs_revocation_id *out);
 
 typedef enum bs_decision_kind {
   BS_DECISION_ERROR = 0,
@@ -1086,6 +1159,35 @@ typedef struct bs_decision {
 } bs_decision;
 
 BS_API BS_MUST_USE bs_request bs_request_default(void);
+
+typedef enum bs_stage {
+  BS_STAGE_INPUT,
+  BS_STAGE_PARSE,
+  BS_STAGE_VERIFY,
+  BS_STAGE_REVOCATION,
+  BS_STAGE_TABLES,
+  BS_STAGE_POOLS,
+  BS_STAGE_FACTS,
+  BS_STAGE_LOGIC,
+  BS_STAGE_CONTEXT,
+  BS_STAGE_POLICY,
+  BS_STAGE_EVALUATE,
+  BS_STAGE_COMPLETE
+} bs_stage;
+
+typedef struct bs_diagnostics {
+  bs_stage stage;
+  size_t arena_capacity; /* usable bytes after alignment */
+  bs_pressure pressure;  /* set only for a known allocation failure */
+  size_t block;          /* zero-based, valid when has_block is set */
+  int has_block;
+} bs_diagnostics;
+
+/* Optional diagnostics are overwritten on every call. Keep the output
+ * separate from all request data, the arena and callbacks. */
+BS_API BS_MUST_USE bs_decision
+bs_verify_and_authorize_ex(const bs_request *r, void *storage, size_t capacity,
+                           bs_diagnostics *diagnostics);
 
 /* Use separate writable storage. Callbacks must not retain arena views.
  * Grant only on BS_OK and BS_DECISION_ALLOW. Other results also own their
@@ -1381,18 +1483,20 @@ BS_API bs_status bs_arena_init(bs_arena *a, void *buf, size_t cap) {
   a->off = 0U;
   a->peak = 0U;
   a->failed = 0;
+  a->failed_end = 0U;
   return BS_OK;
 }
 
 BS_API void *bs_arena_alloc(bs_arena *a, size_t size, size_t align) {
   size_t start;
-  size_t end;
+  size_t end = SIZE_MAX;
 
   if (a == NULL || a->failed) {
     return NULL;
   }
   if (!bs_is_pow2(align) || align > BS_ALIGN_MAX) {
     a->failed = 1;
+    a->failed_end = SIZE_MAX;
     return NULL;
   }
   /* A zero-size request still yields a distinct address, so two live objects
@@ -1409,6 +1513,7 @@ BS_API void *bs_arena_alloc(bs_arena *a, size_t size, size_t align) {
   if (!bs_size_align_up(a->off, align, &start) ||
       !bs_size_add(start, size, &end) || start > end || end > a->cap) {
     a->failed = 1;
+    a->failed_end = end;
     return NULL;
   }
 
@@ -1425,8 +1530,9 @@ BS_API void *bs_arena_array(bs_arena *a, size_t n, size_t size, size_t align) {
   size_t total;
   void *p;
   if (!bs_size_mul(n, size, &total)) {
-    if (a != NULL) {
+    if (a != NULL && !a->failed) {
       a->failed = 1;
+      a->failed_end = SIZE_MAX;
     }
     return NULL;
   }
@@ -1455,6 +1561,7 @@ BS_API void bs_arena_reset(bs_arena *a) {
   }
   a->off = 0U;
   a->failed = 0;
+  a->failed_end = 0U;
   /* peak is deliberately kept: it is what tells a caller how big the buffer
    * had to be across the whole workload, not just the current pass. */
 }
@@ -10871,6 +10978,31 @@ BS_API bs_limits bs_limits_tiny(void) {
   return l;
 }
 
+BS_API bs_limits bs_limits_micro(void) {
+  bs_limits l = bs_limits_default();
+  l.max_terms = 220U;
+  l.max_ops = 144U;
+  l.max_exprs = 42U;
+  l.max_preds = 30U;
+  l.max_syms = 10U;
+  l.max_facts = 30U;
+  l.max_rules = 41U;
+  l.max_checks = 40U;
+  l.max_policies = 5U;
+  return l;
+}
+
+static void bs_pool_full(bs_world *w, bs_resource resource, size_t cap,
+                         size_t used, size_t add) {
+  if (w->pressure.resource == BS_RESOURCE_NONE) {
+    w->pressure.resource = resource;
+    w->pressure.capacity = cap;
+    if (!bs_size_add(used, add, &w->pressure.required)) {
+      w->pressure.required = SIZE_MAX;
+    }
+  }
+}
+
 /* Spend units of the evaluation's work budget.
  *
  * Saturates at zero rather than wrapping, so a caller that forgets to check
@@ -11026,6 +11158,7 @@ BS_API bs_status bs_symtab_init(bs_symtab *t, bs_arena *a,
   t->entries = NULL;
   t->count = 0;
   t->cap = 0;
+  t->exhausted = 0;
 
   total = (seed == NULL) ? 0U : seed->count;
   if (!bs_size_add(total, extra, &total)) {
@@ -11096,6 +11229,7 @@ BS_API bs_status bs_symtab_intern(bs_symtab *t, bs_span text, uint64_t *out) {
   }
 
   if (t->count >= t->cap) {
+    t->exhausted = 1;
     return BS_ERR_NOMEM;
   }
   t->entries[t->count] = text;
@@ -11163,6 +11297,7 @@ BS_API bs_status bs_symtab_translate(bs_symtab *t, const bs_symbols *from,
 static bs_status bs_pool_reserve_terms(bs_world *w, size_t n, uint32_t *at) {
   size_t end;
   if (!bs_size_add(w->term_count, n, &end) || end > w->term_cap) {
+    bs_pool_full(w, BS_RESOURCE_TERMS, w->term_cap, w->term_count, n);
     return BS_ERR_NOMEM;
   }
   if (end > 0xFFFFFFFFU) {
@@ -11568,6 +11703,7 @@ BS_API bs_status bs_world_load_facts(bs_world *w, bs_symtab *syms,
     }
 
     if (w->fact_count >= w->fact_cap) {
+      bs_pool_full(w, BS_RESOURCE_FACTS, w->fact_cap, w->fact_count, 1U);
       return BS_ERR_NOMEM;
     }
     st = bs_predicate_load(w, syms, from, pred, &w->facts[w->fact_count].pred);
@@ -11599,6 +11735,7 @@ BS_API bs_status bs_world_load_facts(bs_world *w, bs_symtab *syms,
 static bs_status bs_pool_reserve_ops(bs_world *w, size_t n, uint32_t *at) {
   size_t end;
   if (!bs_size_add(w->op_count, n, &end) || end > w->op_cap) {
+    bs_pool_full(w, BS_RESOURCE_OPS, w->op_cap, w->op_count, n);
     return BS_ERR_NOMEM;
   }
   if (end > 0xFFFFFFFFU) {
@@ -11765,6 +11902,7 @@ static bs_status bs_ops_expand(bs_world *w, bs_symtab *syms,
     if (params > 0U) {
       size_t end;
       if (!bs_size_add(w->sym_count, params, &end) || end > w->sym_cap) {
+        bs_pool_full(w, BS_RESOURCE_PARAMS, w->sym_cap, w->sym_count, params);
         return BS_ERR_NOMEM;
       }
       sym_at = (uint32_t)w->sym_count;
@@ -11836,6 +11974,7 @@ static bs_status bs_expr_load(bs_world *w, bs_symtab *syms,
 static bs_status bs_pool_reserve_preds(bs_world *w, size_t n, uint32_t *at) {
   size_t end;
   if (!bs_size_add(w->pred_count, n, &end) || end > w->pred_cap) {
+    bs_pool_full(w, BS_RESOURCE_PREDS, w->pred_cap, w->pred_count, n);
     return BS_ERR_NOMEM;
   }
   if (end > 0xFFFFFFFFU) {
@@ -11849,6 +11988,7 @@ static bs_status bs_pool_reserve_preds(bs_world *w, size_t n, uint32_t *at) {
 static bs_status bs_pool_reserve_exprs(bs_world *w, size_t n, uint32_t *at) {
   size_t end;
   if (!bs_size_add(w->expr_count, n, &end) || end > w->expr_cap) {
+    bs_pool_full(w, BS_RESOURCE_EXPRS, w->expr_cap, w->expr_count, n);
     return BS_ERR_NOMEM;
   }
   if (end > 0xFFFFFFFFU) {
@@ -12130,6 +12270,7 @@ BS_API bs_status bs_world_load_logic(bs_world *w, bs_symtab *syms,
       continue;
     }
     if (w->rule_count >= w->rule_cap) {
+      bs_pool_full(w, BS_RESOURCE_RULES, w->rule_cap, w->rule_count, 1U);
       return BS_ERR_NOMEM;
     }
     st = bs_rule_load(w, syms, from, t, tab, block_index, block_trust, f.bytes,
@@ -12184,6 +12325,7 @@ BS_API bs_status bs_world_load_logic(bs_world *w, bs_symtab *syms,
     {
       size_t end;
       if (!bs_size_add(w->rule_count, queries, &end) || end > w->rule_cap) {
+        bs_pool_full(w, BS_RESOURCE_RULES, w->rule_cap, w->rule_count, queries);
         return BS_ERR_NOMEM;
       }
       at = (uint32_t)w->rule_count;
@@ -12198,6 +12340,7 @@ BS_API bs_status bs_world_load_logic(bs_world *w, bs_symtab *syms,
         continue;
       }
       if (w->rule_count >= w->rule_cap) {
+        bs_pool_full(w, BS_RESOURCE_RULES, w->rule_cap, w->rule_count, 1U);
         return BS_ERR_NOMEM;
       }
       st = bs_rule_load(w, syms, from, t, tab, block_index, block_trust,
@@ -12210,6 +12353,7 @@ BS_API bs_status bs_world_load_logic(bs_world *w, bs_symtab *syms,
     }
 
     if (w->check_count >= w->check_cap) {
+      bs_pool_full(w, BS_RESOURCE_CHECKS, w->check_cap, w->check_count, 1U);
       return BS_ERR_NOMEM;
     }
     w->checks[w->check_count].query_at = at;
@@ -13566,6 +13710,8 @@ static bs_status bs_set_op(bs_eval *e, bs_term a, bs_term b, int is_union,
       continue;
     }
     if (e->w->term_count >= e->w->term_cap) {
+      bs_pool_full(e->w, BS_RESOURCE_TERMS, e->w->term_cap, e->w->term_count,
+                   1U);
       return BS_ERR_NOMEM;
     }
     e->w->terms[e->w->term_count] = v;
@@ -13579,6 +13725,8 @@ static bs_status bs_set_op(bs_eval *e, bs_term a, bs_term b, int is_union,
         continue;
       }
       if (e->w->term_count >= e->w->term_cap) {
+        bs_pool_full(e->w, BS_RESOURCE_TERMS, e->w->term_cap, e->w->term_count,
+                     1U);
         return BS_ERR_NOMEM;
       }
       e->w->terms[e->w->term_count] = v;
@@ -14333,6 +14481,7 @@ static int bs_fact_same(bs_world *w, const bs_fact *a, const bs_fact *b) {
  * takes the fact's value. Anything else must be equal outright. On failure
  * the caller truncates the binding list back to its mark, which is why
  * nothing needs undoing here. */
+/* Return a negative result on exhaustion. A limit is never a non-match. */
 static int bs_unify(bs_world *w, const bs_predicate *p, const bs_fact *f,
                     bs_binding *binds, size_t *count, size_t cap) {
   uint32_t i;
@@ -14358,7 +14507,7 @@ static int bs_unify(bs_world *w, const bs_predicate *p, const bs_fact *f,
       }
       if (!bound) {
         if (*count >= cap) {
-          return 0; /* more distinct variables than this build will bind */
+          return -1; /* more distinct variables than this build will bind */
         }
         binds[*count].sym = pt.as.sym;
         binds[*count].value = ft;
@@ -14557,11 +14706,18 @@ static bs_status bs_solver_next(bs_world *w, const bs_rule *r, bs_solver *s,
         s->frames[s->level].fact++;
         continue;
       }
-      if (!bs_unify(w, p, f, s->binds, &s->bind_count,
-                    (size_t)BS_MAX_BINDINGS)) {
-        s->bind_count = mark;
-        s->frames[s->level].fact++;
-        continue;
+      {
+        int match = bs_unify(w, p, f, s->binds, &s->bind_count,
+                             (size_t)BS_MAX_BINDINGS);
+        if (match < 0) {
+          s->done = 1;
+          return BS_ERR_LIMIT;
+        }
+        if (!match) {
+          s->bind_count = mark;
+          s->frames[s->level].fact++;
+          continue;
+        }
       }
       s->frames[s->level].bind_mark = mark;
       s->frames[s->level].origin = prev | f->origin;
@@ -14678,6 +14834,7 @@ static bs_status bs_rule_apply(bs_world *w, bs_symtab *syms, bs_arena *a,
       continue;
     }
     if (w->fact_count >= w->fact_cap) {
+      bs_pool_full(w, BS_RESOURCE_FACTS, w->fact_cap, w->fact_count, 1U);
       return BS_ERR_NOMEM;
     }
     w->facts[w->fact_count] = candidate;
@@ -15940,6 +16097,8 @@ static bs_status bs_p_close_over(bs_parser *p, bs_op *out, size_t *n,
   op.as.closure.at = (uint32_t)p->w->sym_count;
   if (count > 0U) {
     if (p->w->sym_count >= p->w->sym_cap) {
+      bs_pool_full(p->w, BS_RESOURCE_PARAMS, p->w->sym_cap, p->w->sym_count,
+                   1U);
       return BS_ERR_NOMEM;
     }
     p->w->syms[p->w->sym_count] = param;
@@ -16583,6 +16742,8 @@ static bs_status bs_p_queries(bs_parser *p, uint32_t *at, uint32_t *count) {
       return st;
     }
     if (p->w->rule_count >= p->w->rule_cap) {
+      bs_pool_full(p->w, BS_RESOURCE_RULES, p->w->rule_cap, p->w->rule_count,
+                   1U);
       return BS_ERR_NOMEM;
     }
     slot = (uint32_t)p->w->rule_count;
@@ -16660,6 +16821,8 @@ static bs_status bs_p_statement(bs_parser *p) {
       }
       c.from_text = 1;
       if (p->w->check_count >= p->w->check_cap) {
+        bs_pool_full(p->w, BS_RESOURCE_CHECKS, p->w->check_cap,
+                     p->w->check_count, 1U);
         return BS_ERR_NOMEM;
       }
       p->w->checks[p->w->check_count] = c;
@@ -16691,6 +16854,8 @@ static bs_status bs_p_statement(bs_parser *p) {
     }
     pol.kind = kind;
     if (p->w->policy_count >= p->w->policy_cap) {
+      bs_pool_full(p->w, BS_RESOURCE_POLICIES, p->w->policy_cap,
+                   p->w->policy_count, 1U);
       return BS_ERR_NOMEM;
     }
     p->w->policies[p->w->policy_count] = pol;
@@ -16719,6 +16884,8 @@ static bs_status bs_p_statement(bs_parser *p) {
         return st;
       }
       if (p->w->rule_count >= p->w->rule_cap) {
+        bs_pool_full(p->w, BS_RESOURCE_RULES, p->w->rule_cap, p->w->rule_count,
+                     1U);
         return BS_ERR_NOMEM;
       }
       p->w->rules[p->w->rule_count] = r;
@@ -16742,6 +16909,8 @@ static bs_status bs_p_statement(bs_parser *p) {
       f.pred = head;
       f.origin = bs_p_self(p);
       if (p->w->fact_count >= p->w->fact_cap) {
+        bs_pool_full(p->w, BS_RESOURCE_FACTS, p->w->fact_cap, p->w->fact_count,
+                     1U);
         return BS_ERR_NOMEM;
       }
       p->w->facts[p->w->fact_count] = f;
@@ -17147,19 +17316,10 @@ static int bs_record_size(size_t n) {
 #endif
 }
 
-static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
-                                     bs_decision *out) {
-  bs_token token;
-  bs_tables tables;
-  bs_tables *per_block;
-  bs_symtab syms;
-  bs_world world;
-  bs_verdict v;
-  size_t i;
+static bs_status bs_request_chain(const bs_request *r, bs_arena *a,
+                                  bs_token *token, bs_diagnostics *info) {
   bs_status st;
-  if (r == NULL || r->token.p == NULL || r->authorizer.p == NULL ||
-      r->root.key.p == NULL || (r->revoked_count > 0U && r->revoked == NULL) ||
-      (r->function_count > 0U && r->functions == NULL)) {
+  if (r == NULL || r->token.p == NULL || r->root.key.p == NULL) {
     return BS_ERR_ARGUMENT;
   }
   if (((r->algorithms | r->external_algorithms) & ~BS_KNOWN_ALGORITHMS) != 0U) {
@@ -17177,15 +17337,139 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
                             : bs_secret_width(r->root.alg) + 1U)) {
     return BS_ERR_ARGUMENT;
   }
-  st = bs_parse_limited(a, r->token, &token, r->algorithms,
+  info->stage = BS_STAGE_PARSE;
+  st = bs_parse_limited(a, r->token, token, r->algorithms,
                         r->external_algorithms, r->max_blocks, r->root.alg);
   if (st != BS_OK) {
     return st;
   }
-  st = bs_verify_chain(&token, r->root);
+  info->stage = BS_STAGE_VERIFY;
+  return bs_verify_chain(token, r->root);
+}
+
+BS_API bs_status bs_verified_revocation_id(const bs_request *r, size_t block,
+                                           void *storage, size_t capacity,
+                                           bs_revocation_id *out) {
+  bs_arena arena;
+  bs_diagnostics info = {0};
+  bs_token token;
+  bs_span id;
+  bs_status st;
+  if (out == NULL) {
+    return BS_ERR_ARGUMENT;
+  }
+  memset(out, 0, sizeof *out);
+  st = bs_arena_init(&arena, storage, capacity);
   if (st != BS_OK) {
     return st;
   }
+  st = bs_request_chain(r, &arena, &token, &info);
+  if (st != BS_OK) {
+    return st;
+  }
+  if (block >= token.block_count) {
+    return BS_ERR_ARGUMENT;
+  }
+  id = bs_token_revocation_id(&token, block);
+  if (!id.p || !bs_record_size(id.n) || id.n > sizeof out->bytes) {
+    return BS_ERR_MALFORMED;
+  }
+  memcpy(out->bytes, id.p, id.n);
+  out->length = id.n;
+  return BS_OK;
+}
+
+static bs_status bs_context_value(bs_symtab *syms, const bs_value *value,
+                                  bs_term *out) {
+  out->kind = value->kind;
+  switch (value->kind) {
+  case BS_T_STRING:
+  case BS_T_BYTES:
+    if (value->as.data.n != 0U && !value->as.data.p) {
+      return BS_ERR_ARGUMENT;
+    }
+    if (value->kind == BS_T_STRING) {
+      return bs_symtab_intern(syms, value->as.data, &out->as.sym);
+    }
+    out->as.bytes = value->as.data;
+    break;
+  case BS_T_BOOL:
+    if (value->as.boolean != 0 && value->as.boolean != 1) {
+      return BS_ERR_ARGUMENT;
+    }
+    out->as.boolean = value->as.boolean;
+    break;
+  case BS_T_INTEGER:
+    out->as.integer = value->as.integer;
+    break;
+  case BS_T_DATE:
+    out->as.date = value->as.date;
+    break;
+  case BS_T_NULL:
+    break;
+  default:
+    return BS_ERR_ARGUMENT;
+  }
+  return BS_OK;
+}
+
+static bs_status bs_request_context(const bs_request *r, bs_world *w,
+                                    bs_symtab *syms) {
+  size_t i;
+  for (i = 0; i < r->context_count; i++) {
+    const bs_context_fact *c = &r->context[i];
+    bs_fact fact = {0};
+    size_t j;
+    bs_status st;
+    if (!c->name.p || !c->name.n || (c->count && !c->values)) {
+      return BS_ERR_ARGUMENT;
+    }
+    if (w->fact_count >= w->fact_cap) {
+      bs_pool_full(w, BS_RESOURCE_FACTS, w->fact_cap, w->fact_count, 1U);
+      return BS_ERR_NOMEM;
+    }
+    st = bs_symtab_intern(syms, c->name, &fact.pred.name);
+    if (st != BS_OK) {
+      return st;
+    }
+    st = bs_pool_reserve_terms(w, c->count, &fact.pred.at);
+    if (st != BS_OK) {
+      return st;
+    }
+    fact.pred.count = (uint32_t)c->count;
+    for (j = 0; j < c->count; ++j) {
+      st = bs_context_value(syms, &c->values[j], &w->terms[fact.pred.at + j]);
+      if (st != BS_OK) {
+        return st;
+      }
+    }
+    fact.origin = BS_ORIGIN_AUTHORIZER;
+    w->facts[w->fact_count++] = fact;
+  }
+  return BS_OK;
+}
+
+static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
+                                     bs_decision *out, bs_diagnostics *info) {
+  bs_token token;
+  bs_tables tables;
+  bs_tables *per_block;
+  bs_symtab syms;
+  bs_world world = {0};
+  bs_verdict v;
+  size_t i;
+  bs_status st;
+  if (r == NULL || r->authorizer.p == NULL ||
+      (r->revoked_count > 0U && r->revoked == NULL) ||
+      (r->context_count > 0U && r->context == NULL) ||
+      (r->function_count > 0U && r->functions == NULL)) {
+    return BS_ERR_ARGUMENT;
+  }
+  st = bs_request_chain(r, a, &token, info);
+  if (st != BS_OK) {
+    return st;
+  }
+  info->stage = BS_STAGE_REVOCATION;
   for (i = 0; i < r->revoked_count; i++) {
     if (r->revoked[i].p == NULL || !bs_record_size(r->revoked[i].n)) {
       return BS_ERR_ARGUMENT;
@@ -17196,6 +17480,8 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
     size_t entry;
     for (entry = 0; entry < r->revoked_count; entry++) {
       if (bs_span_eq(r->revoked[entry], id)) {
+        info->has_block = 1;
+        info->block = i;
         out->kind = BS_DECISION_REVOKED;
         return BS_OK;
       }
@@ -17210,6 +17496,8 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
           return st;
         }
         if (match) {
+          info->has_block = 1;
+          info->block = i;
           out->kind = BS_DECISION_REVOKED;
           return BS_OK;
         }
@@ -17218,6 +17506,7 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
 #endif
   }
 
+  info->stage = BS_STAGE_TABLES;
   st = bs_tables_build(a, &token, &tables);
   if (st != BS_OK) {
     return st;
@@ -17237,6 +17526,7 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
       per_block[i] = tables;
     }
   }
+  info->stage = BS_STAGE_POOLS;
   st = bs_symtab_init(&syms, a, &tables.symbols, r->limits.max_syms);
   if (st == BS_OK) {
     st = bs_world_init(&world, a, &tables, token.block_count, &r->limits);
@@ -17245,23 +17535,48 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
     st = bs_request_externs(r, &world, &syms, a);
   }
   for (i = 0; st == BS_OK && i < token.block_count; i++) {
+    info->stage = BS_STAGE_FACTS;
+    info->has_block = 1;
+    info->block = i;
     st = bs_world_load_facts(&world, &syms, &per_block[i].symbols,
                              token.blocks[i].block, i);
   }
   for (i = 0; st == BS_OK && i < token.block_count; i++) {
+    info->stage = BS_STAGE_LOGIC;
+    info->has_block = 1;
+    info->block = i;
     st = bs_world_load_logic(&world, &syms, &per_block[i].symbols, &token,
                              &per_block[i], token.blocks[i].block, i);
   }
+  if (st == BS_OK && r->context_count) {
+    info->stage = BS_STAGE_CONTEXT;
+    info->has_block = 0;
+    st = bs_request_context(r, &world, &syms);
+  }
   if (st == BS_OK) {
+    info->stage = BS_STAGE_POLICY;
+    info->has_block = 0;
     st = bs_world_parse(&world, &syms, a, r->authorizer, BS_MAX_BLOCKS, &token,
                         &tables);
   }
   if (st == BS_OK) {
+    info->stage = BS_STAGE_EVALUATE;
+    info->has_block = 0;
     st = bs_authorize(&world, &syms, a, r->limits.max_iterations, &v);
   }
   if (st != BS_OK) {
+    if (st == BS_ERR_NOMEM) {
+      info->pressure = world.pressure;
+      if (syms.exhausted && info->pressure.resource == BS_RESOURCE_NONE) {
+        info->pressure.resource = BS_RESOURCE_SYMBOLS;
+        info->pressure.capacity = syms.cap;
+        info->pressure.required =
+            syms.cap == SIZE_MAX ? SIZE_MAX : syms.cap + 1U;
+      }
+    }
     return st;
   }
+  info->stage = BS_STAGE_COMPLETE;
   out->kind = BS_DECISION_DENY;
   if (v.kind == BS_VERDICT_ALLOW && v.has_policy && v.failed_count == 0U) {
     out->kind = BS_DECISION_ALLOW;
@@ -17276,16 +17591,32 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
   return BS_OK;
 }
 
-BS_API bs_decision bs_verify_and_authorize(const bs_request *r, void *storage,
-                                           size_t capacity) {
+BS_API bs_decision bs_verify_and_authorize_ex(const bs_request *r,
+                                              void *storage, size_t capacity,
+                                              bs_diagnostics *diagnostics) {
   bs_arena arena;
+  bs_diagnostics info = {0};
   bs_decision result = {0};
   result.status = bs_arena_init(&arena, storage, capacity);
   if (result.status == BS_OK) {
-    result.status = bs_request_evaluate(r, &arena, &result);
+    info.arena_capacity = arena.cap;
+    result.status = bs_request_evaluate(r, &arena, &result, &info);
     result.arena_peak = bs_arena_peak(&arena);
+    if (result.status == BS_ERR_NOMEM && arena.failed) {
+      info.pressure.resource = BS_RESOURCE_ARENA;
+      info.pressure.capacity = arena.cap;
+      info.pressure.required = arena.failed_end;
+    }
+  }
+  if (diagnostics != NULL) {
+    *diagnostics = info;
   }
   return result;
+}
+
+BS_API bs_decision bs_verify_and_authorize(const bs_request *r, void *storage,
+                                           size_t capacity) {
+  return bs_verify_and_authorize_ex(r, storage, capacity, NULL);
 }
 
 /* ===========================================================================

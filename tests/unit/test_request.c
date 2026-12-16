@@ -24,8 +24,30 @@ static void check_capacity(const bs_request *r, uint8_t *buf, size_t len,
   capacity = (len - a.cap) + peak;
   d = bs_verify_and_authorize(r, buf, capacity);
   CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
-  d = bs_verify_and_authorize(r, buf, capacity - 1U);
-  CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+  {
+    bs_diagnostics info;
+    d = bs_verify_and_authorize_ex(r, buf, capacity - 1U, &info);
+    CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+    CHECK(info.pressure.resource == BS_RESOURCE_ARENA);
+    CHECK(info.arena_capacity == peak - 1U && info.pressure.required == peak);
+    d = bs_verify_and_authorize_ex(r, buf, capacity, &info);
+    CHECK(d.status == BS_OK && info.stage == BS_STAGE_COMPLETE &&
+          info.pressure.resource == BS_RESOURCE_NONE);
+  }
+}
+
+static bs_decision with_reading(bs_request request, const bs_value *operation,
+                                const bs_value *values, bs_diagnostics *info) {
+  bs_value resource = {0};
+  const bs_context_fact facts[3] = {
+      {bs_span_make("operation", 9U), operation, 1U},
+      {bs_span_make("reading", 7U), values, 2U},
+      {bs_span_make("resource", 8U), &resource, 1U}};
+  resource.kind = BS_T_STRING;
+  resource.as.data = bs_span_make("file1", 5U);
+  request.context = facts;
+  request.context_count = 3U;
+  return bs_verify_and_authorize_ex(&request, storage, sizeof storage, info);
 }
 
 static void test_request(void) {
@@ -50,6 +72,101 @@ static void test_request(void) {
   r.root.key = bs_span_make(sample_key, sizeof sample_key);
   r.token = bs_span_make(input, n);
   r.authorizer = bs_span_make(read_policy, sizeof read_policy - 1U);
+  {
+    bs_request q = r;
+    bs_revocation_id copy;
+    bs_diagnostics info;
+    bs_span revoked;
+    const char rule[] = "allow if reading(42, true), operation(\"read\");";
+    const char dates[] = "allow if reading(1970-01-01T00:00:00Z, null);";
+    const char special[] = "x\"\0; deny if true;";
+    bs_value op = {0};
+    bs_value values[2] = {{0}, {0}};
+    q.authorizer = bs_span_make(rule, sizeof rule - 1U);
+    op.kind = BS_T_STRING;
+    op.as.data = bs_span_make("read", 4U);
+    values[0].kind = BS_T_INTEGER;
+    values[0].as.integer = 42;
+    values[1].kind = BS_T_BOOL;
+    values[1].as.boolean = 1;
+    d = with_reading(q, &op, values, &info);
+    CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+    op.as.data = bs_span_make(special, sizeof special - 1U);
+    d = with_reading(q, &op, values, NULL);
+    CHECK(d.status == BS_OK && d.kind != BS_DECISION_ALLOW);
+    op.as.data = bs_span_make("read", 4U);
+    op.kind = BS_T_BYTES;
+    d = with_reading(q, &op, values, NULL);
+    CHECK(d.status == BS_OK && d.kind != BS_DECISION_ALLOW);
+    op.kind = BS_T_VARIABLE;
+    d = with_reading(q, &op, values, &info);
+    CHECK(d.status == BS_ERR_ARGUMENT && info.stage == BS_STAGE_CONTEXT);
+    op.kind = BS_T_STRING;
+    {
+      values[1].as.boolean = 2;
+      d = with_reading(q, &op, values, NULL);
+      CHECK(d.status == BS_ERR_ARGUMENT);
+      values[0].kind = BS_T_DATE;
+      values[0].as.date = 0U;
+      values[1].kind = BS_T_NULL;
+      q.authorizer = bs_span_make(dates, sizeof dates - 1U);
+      d = with_reading(q, &op, values, NULL);
+      CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+      q.limits.max_syms = 0U;
+      d = with_reading(q, &op, values, &info);
+      CHECK(d.status == BS_ERR_NOMEM &&
+            info.pressure.resource == BS_RESOURCE_SYMBOLS);
+      q.limits = bs_limits_default();
+    }
+    d = with_reading(q, &op, NULL, NULL);
+    CHECK(d.status == BS_ERR_ARGUMENT);
+    REQUIRE(bs_verified_revocation_id(&r, 1U, storage, sizeof storage, &copy) ==
+            BS_OK);
+    CHECK(copy.length == 64U);
+    revoked = bs_span_make(copy.bytes, copy.length);
+    q = r;
+    q.revoked = &revoked;
+    q.revoked_count = 1U;
+    d = bs_verify_and_authorize_ex(&q, storage, sizeof storage, &info);
+    CHECK(d.status == BS_OK && d.kind == BS_DECISION_REVOKED &&
+          info.has_block && info.block == 1U);
+    CHECK(bs_verified_revocation_id(&r, 2U, storage, sizeof storage, &copy) ==
+              BS_ERR_ARGUMENT &&
+          !copy.length);
+    q = r;
+    q.algorithms = 0;
+    CHECK(bs_verified_revocation_id(&q, 0U, storage, sizeof storage, &copy) ==
+              BS_ERR_DISABLED &&
+          !copy.length);
+    CHECK(bs_verified_revocation_id(&r, 0U, storage, 1U, &copy) ==
+              BS_ERR_NOMEM &&
+          !copy.length);
+  }
+#ifdef BS_TEST_MICRO
+  {
+    const char prefix[] =
+        "resource(\"file1\"); operation(\"read\"); "
+        "a(1,2,3,4,5,6,7,8); b(1,2,3,4,5,6,7,8); c(1); "
+        "allow if a($a,$b,$c,$d,$e,$f,$g,$h), b($i,$j,$k,$l,$m,$n,$o,$p)";
+    char policy[256];
+    bs_request q = r;
+    q.limits = bs_limits_micro();
+    d = bs_verify_and_authorize(&q, storage, 28672U);
+    REQUIRE(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+    check_capacity(&q, storage, 28672U, d.arena_peak);
+    q.limits = bs_limits_small();
+    REQUIRE(sizeof prefix + 12U < sizeof policy);
+    memcpy(policy, prefix, sizeof prefix - 1U);
+    memcpy(policy + sizeof prefix - 1U, ";", 1U);
+    q.authorizer = bs_span_make(policy, sizeof prefix);
+    d = bs_verify_and_authorize(&q, storage, sizeof storage);
+    CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+    memcpy(policy + sizeof prefix - 1U, ", c($q);", 8U);
+    q.authorizer = bs_span_make(policy, sizeof prefix + 7U);
+    d = bs_verify_and_authorize(&q, storage, sizeof storage);
+    CHECK(d.status == BS_ERR_LIMIT && d.kind == BS_DECISION_ERROR);
+  }
+#endif
   saved = bs_verify_and_authorize(&r, storage, sizeof storage);
   REQUIRE(saved.status == BS_OK && saved.kind == BS_DECISION_ALLOW);
   check_capacity(&r, storage, sizeof storage, saved.arena_peak);
@@ -95,9 +212,25 @@ static void test_request(void) {
       CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
     }
 #endif
-    r.limits.max_terms = 1U;
-    d = bs_verify_and_authorize(&r, storage, sizeof storage);
-    CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+    {
+      bs_diagnostics info;
+      r.limits.max_terms = 1U;
+      d = bs_verify_and_authorize_ex(&r, storage, sizeof storage, &info);
+      CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
+      CHECK(info.pressure.resource == BS_RESOURCE_TERMS &&
+            info.pressure.required > 1 && info.pressure.capacity == 1);
+      CHECK(info.stage == BS_STAGE_FACTS && info.has_block && info.block == 0);
+      r.limits = bs_limits_micro();
+      r.limits.max_policies = 0;
+      d = bs_verify_and_authorize_ex(&r, storage, sizeof storage, &info);
+      CHECK(d.status == BS_ERR_NOMEM && info.stage == BS_STAGE_POLICY &&
+            info.pressure.resource == BS_RESOURCE_POLICIES);
+      r.limits = bs_limits_micro();
+      r.limits.max_terms = SIZE_MAX;
+      d = bs_verify_and_authorize_ex(&r, storage, sizeof storage, &info);
+      CHECK(d.status == BS_ERR_NOMEM && info.pressure.required == SIZE_MAX &&
+            info.pressure.resource == BS_RESOURCE_ARENA);
+    }
   }
   r.limits = bs_limits_default();
   r.max_blocks = 2U;

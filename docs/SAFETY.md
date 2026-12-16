@@ -50,13 +50,13 @@ Run `make profiles CC=clang` from the project root. Both profiles replay both [E
 | Scratch buffer | 1,048,576 B | 65,536 B |
 | Peak over either suite | 371,792 B | 55,728 B |
 | Sealed example peak | 358,320 B | 42,256 B |
-| Direct library stack estimate | 6,144 B | 6,144 B |
+| Direct library stack estimate | 6,336 B | 6,336 B |
 
 `make stack` combines compiler frame sizes and a direct call graph at the same optimization level. Both pool configurations use the same compiled functions. Treat this number as an estimate. It excludes host code, interrupt frames and the [optional provider](../providers/README.md). Compiler settings and architecture change it.
 
 ### Standalone ref10
 
-The [optional ref10 profiles](./MIGRATION.md#upgrade-from-070-to-080) use the same request pools. Their field elements, points and hash state are fixed-size local objects. The precomputed tables are read-only. Check where the linker places them on the target. All bundled profiles stream up to `BS_MAX_SIG_PARTS` message fragments without a variable-size stack buffer. Their total length plus 64 bytes must fit in the SHA-512 byte counter. The separate libsodium adapter has its own message limit. See [measurements and limitations](./QUALIFICATION.md#080-standalone-ref10).
+The [standard and compact profiles](./MIGRATION.md#upgrade-from-090-to-0100) use the same request pools. Their field elements, points and hash state are fixed-size local objects. The precomputed tables are read-only. Check where the linker places them on the target. All bundled profiles stream up to `BS_MAX_SIG_PARTS` message fragments without a variable-size stack buffer. Their total length plus 64 bytes must fit in the SHA-512 byte counter. The separate libsodium adapter has its own message limit. See [measurements and limitations](./QUALIFICATION.md#080-standalone-ref10).
 
 ### Tiny profile
 
@@ -75,14 +75,18 @@ Treat any failure as a refusal. In particular, an exhausted arena or typed pool 
 
 The [ESP32-C5 measurements](./ESP32-C5.md) separate the fixed arena allocation, its peak reservation, free internal heap and unused task stack. Keep the 32 KiB arena budget when reproducing that test. Two example tokens cannot establish a smaller general limit.
 
+### Micro profile
+
+Run `make micro CC=clang`. Use `bs_limits_micro()` with all three settings `-DBS_PARSE_SCRATCH=16 -DBS_RE_MAX_INSTS=48 -DBS_MAX_BINDINGS=16`. These settings affect the whole build. The pools reserve 220 terms, 144 operations, 42 expressions, 30 predicates, 10 extra symbols, 30 facts, 41 rules, 40 checks and five policies. Iteration and work limits keep their default values. On macOS arm64 both Ed25519 suites peaked at 28,168 bytes in an aligned 28 KiB arena. That leaves 504 bytes for these examples. Smaller programs can still exceed individual limits. Keep the 32 KiB profile when the extra capacity matters.
+
 ### Portability checks
 
-The [example](../examples/authorize.c) reads a 390-byte fixture into a separate 4,096-byte host buffer. The two policy texts occupy 70 and 72 bytes before terminators. Its request and decision occupy 200 and 32 bytes respectively on arm64. Compile with `BS_TEST_REPORT` to print the values and with `BS_TEST_SMALL` to select the reduced pools.
+The [example](../examples/authorize.c) reads a 390-byte fixture into a separate 4,096-byte host buffer. The two policy texts occupy 70 and 72 bytes before terminators. Its request and decision occupy 216 and 32 bytes respectively on arm64. Compile with `BS_TEST_REPORT` to print the values and with `BS_TEST_SMALL` to select the reduced pools.
 
 - `make example32 CC=gcc` on Linux requires multilib and executes both binaries on a compatible kernel.
 - `make example-wasm` uses Zig 0.14.1 as the C compiler and Wasmtime 51.0.0 as the runtime. Only the sample directory is preopened.
 
-Both targets check read and write decisions for each profile and report pointer width, arena alignment, input, policy, request, decision and peak. On wasm32-wasi the 4-byte pointer ABI used 8-byte arena alignment, a 104-byte request and a 24-byte decision. The example used 281,836 bytes with defaults and 32,588 bytes with small pools. The CI log records Linux i386 measurements. Neither run covers a physical microcontroller or the full corpus on that target.
+Both targets check read and write decisions for each profile and report pointer width, arena alignment, input, policy, request, decision and peak. In the pre-0.10.0 qualification on wasm32-wasi the 4-byte pointer ABI used 8-byte arena alignment, a 104-byte request and a 24-byte decision. The example used 281,836 bytes with defaults and 32,588 bytes with small pools. With 0.10.0, a wasm32-wasi compile-time check gives 112 bytes for the request and 24 for the decision. The CI log records Linux i386 measurements. Neither run covers a physical microcontroller or the full corpus on that target.
 
 ## Handling errors
 
@@ -91,6 +95,10 @@ Both targets check read and write decisions for each profile and report pointer 
 - A pool can return `BS_ERR_NOMEM` even when some arena bytes remain.
 - Treat writer overflow as a failed rendering. Discard the entire output.
 - Never grant access after an error, a denial or a missing policy.
+
+### Inspect a decision
+
+Use [the extended request API](./MIGRATION.md#source-changes) for an optional separate diagnostic output. It is overwritten on every call. Read `stage` with the status and decision kind. The block index is valid only when `has_block` is set. `arena_capacity` excludes leading alignment loss. For a known allocation failure, `pressure` gives the resource, capacity and first unsatisfied end position in bytes for the arena or slots for a pool. Overflow saturates at `SIZE_MAX`. A symbol capacity includes seeded symbols. A first failure is only a lower bound. Keep checking the result after resizing. A zero resource means no specific allocation failure was attributed. Execution and compile-time limits can return `BS_ERR_LIMIT` instead.
 
 ## Bounded work
 

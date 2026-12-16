@@ -551,6 +551,8 @@ static bs_status bs_set_op(bs_eval *e, bs_term a, bs_term b, int is_union,
       continue;
     }
     if (e->w->term_count >= e->w->term_cap) {
+      bs_pool_full(e->w, BS_RESOURCE_TERMS, e->w->term_cap, e->w->term_count,
+                   1U);
       return BS_ERR_NOMEM;
     }
     e->w->terms[e->w->term_count] = v;
@@ -564,6 +566,8 @@ static bs_status bs_set_op(bs_eval *e, bs_term a, bs_term b, int is_union,
         continue;
       }
       if (e->w->term_count >= e->w->term_cap) {
+        bs_pool_full(e->w, BS_RESOURCE_TERMS, e->w->term_cap, e->w->term_count,
+                     1U);
         return BS_ERR_NOMEM;
       }
       e->w->terms[e->w->term_count] = v;

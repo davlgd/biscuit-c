@@ -24,7 +24,10 @@ static const char *const CAPABILITIES[] = {
 };
 
 /* Use identical pool limits in both API paths on each run. */
-#ifdef BS_TEST_TINY
+#ifdef BS_TEST_MICRO
+static uint8_t g_arena_buf[28 * 1024];
+#define SHIM_LIMITS bs_limits_micro
+#elif defined(BS_TEST_TINY)
 static uint8_t g_arena_buf[32 * 1024];
 #define SHIM_LIMITS bs_limits_tiny
 #elif defined(BS_TEST_SMALL)
@@ -487,6 +490,25 @@ int main(int argc, char **argv) {
     r.functions = &function;
     r.function_count = 1U;
     checked = bs_verify_and_authorize(&r, g_arena_buf, sizeof g_arena_buf);
+    /* The owned primary ID survives scratch reuse on every provider. */
+    {
+      bs_revocation_id copy;
+      bs_status verify = bs_verified_revocation_id(&r, 0U, g_arena_buf,
+                                                   sizeof g_arena_buf, &copy);
+      if (verify == BS_OK) {
+        bs_token parsed;
+        if (bs_arena_init(&arena, g_arena_buf, sizeof g_arena_buf) != BS_OK ||
+            bs_parse_limited(&arena, r.token, &parsed, r.algorithms,
+                             r.external_algorithms, r.max_blocks,
+                             r.root.alg) != BS_OK ||
+            !bs_span_eq(bs_span_make(copy.bytes, copy.length),
+                        bs_token_revocation_id(&parsed, 0U))) {
+          return 2;
+        }
+      } else if (checked.status == BS_OK || copy.length != 0U) {
+        return 2;
+      }
+    }
     if (probe) {
       if (checked.status != BS_OK) {
         (void)puts(error_kind(checked.status));

@@ -1,5 +1,11 @@
 # Experimental qualification report
 
+## 0.10.0 profile and request changes
+
+Full ref10 is the standard build. See [migration](./MIGRATION.md#upgrade-from-090-to-0100) and [micro limits](./SAFETY.md#micro-profile). The 0.9.0 hardware comparison below uses the older defaults. Its full and legacy arithmetic are still available.
+
+On macOS arm64, a local instrumented Clang build at -O2 timed `bs_world_parse` inside the one-call path on the sealed example with tiny pools, 32 parser scratch entries and 64 regex instructions. Three series each alternated 10,000 read and write decisions. The policy parser used 3.50 to 3.83 ms out of 936 to 962 ms per series, about 0.4% including clock overhead. This single short policy cannot predict costs for longer policies. A prepared world would retain token-specific symbol indices, scopes and borrowed storage. The library keeps per-request parsing and supports typed facts separately.
+
 ## 0.9.0 ESP32-C5 qualification
 
 The [0.9.0 milestone](https://github.com/davlgd/biscuits.h/milestone/9) compares three standalone builds on one ESP32-C5HR8. The generated header has SHA-256 `f550a0a5444f7c35aa482bebad9130856b8031a96aebb77a6e1d275d5df35abc`. All three images use the tiny profile. They link the same Wi-Fi and UDP workload, even during the offline phase.
@@ -66,6 +72,7 @@ The [reference driver](../tests/conformance/differential.rs) uses the upstream c
 | Cases matching Rust | Specification | Version 7 samples |
 | --- | ---: | ---: |
 | Ed25519, default pools | 48 of 50 | 50 of 54 |
+| Ed25519, explicit TweetNaCl | 48 of 50 | 50 of 54 |
 | Ed25519, small pools | 48 of 50 | 50 of 54 |
 | Ed25519, each of four ref10 builds | 48 of 50 | 50 of 54 |
 | Ed25519 and P-384 | 48 of 50 | 52 of 54 |
@@ -80,7 +87,7 @@ The [provider checks](../providers/README.md) add eight ephemeral cases with P-3
 - Local tests used macOS arm64, Apple Clang 21, Rust 1.100.1 and OpenSSL 4.1.1. C99, C17 and C23 consumers ran at two optimization levels. The Linux jobs add GCC and MemorySanitizer for the core.
 - The [portability run](https://github.com/davlgd/biscuits.h/actions/runs/49615922201/job/152797696433) executed the same sealed example on Linux i386 with GCC 15.2 and wasm32-wasi with Zig 0.14.1 and Wasmtime 51.0.0. Both used 4-byte pointers and 8-byte arena alignment. Read was allowed and write denied.
 - The i386 example peaked at 262,252 and 29,644 bytes with default and small pools. The wasm32 example peaked at 281,836 and 32,588 bytes. See [measurements](./SAFETY.md#measured-profiles) for macOS, stack estimates and storage outside the arena.
-- The [workflow](../.github/workflows/ci.yml) runs AddressSanitizer and UndefinedBehaviorSanitizer on the core and eight C profiles. The system libcrypto binary has its own allocator and build flags. Check each run for actual outcomes.
+- The [workflow](../.github/workflows/ci.yml) runs AddressSanitizer and UndefinedBehaviorSanitizer on the core and nine C profiles. The system libcrypto binary has its own allocator and build flags. Check each run for actual outcomes.
 
 ## Limits before a stable release
 

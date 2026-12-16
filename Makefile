@@ -298,7 +298,17 @@ tiny: $(HEADER) samples-v7
 # Replay both suites with the default scratch limits.
 PROFILE_CFLAGS ?= $(CFLAGS_RELEASE)
 .PHONY: profiles example32 example-wasm
-profiles: $(HEADER) samples-v7 tiny
+.PHONY: micro
+MICRO_FLAGS := -DBS_TEST_MICRO -DBS_PARSE_SCRATCH=16 -DBS_RE_MAX_INSTS=48 -DBS_MAX_BINDINGS=16
+micro: $(HEADER) samples-v7
+	@$(CC) $(PROFILE_CFLAGS) $(MICRO_FLAGS) tests/unit/test_request.c -o $(BUILD)/micro-request
+	@$(BUILD)/micro-request
+	@$(CC) $(PROFILE_CFLAGS) $(MICRO_FLAGS) $(SHIM_SRC) -o $(BUILD)/profile-micro
+	@set -e; for suite in $(SAMPLES) $(BUILD)/$(V7_PACKAGE)/samples; do \
+	    SHIM_TRACE=1 $(PYTHON) tests/conformance/run.py --ed25519-only --shim $(BUILD)/profile-micro --samples $$suite; \
+	done
+
+profiles: $(HEADER) samples-v7 tiny micro
 	@set -e; for profile in default small; do \
 	    flags=""; if test "$$profile" = small; then flags=-DBS_TEST_SMALL; fi; \
 	    echo "  PROFILE  $$profile"; \
@@ -312,7 +322,7 @@ ZIG ?= zig
 WASMTIME ?= wasmtime
 example32: $(HEADER) | $(BUILD)
 	@$(CC) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_REF10" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_TWEETNACL" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
 	    $(CC) -m32 -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example32; \
 	    $(BUILD)/example32; \
 	done
@@ -324,7 +334,7 @@ example32: $(HEADER) | $(BUILD)
 example-wasm: $(HEADER) | $(BUILD)
 	@$(ZIG) version
 	@$(WASMTIME) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_REF10" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_TWEETNACL" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
 	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example.wasm; \
 	    $(WASMTIME) --dir $(SAMPLES) $(BUILD)/example.wasm; \
 	done
@@ -478,9 +488,9 @@ cppcheck: $(HEADER)
 # always fails, so every status check downstream of it is constant and
 # cppcheck reports the whole call chain as dead. The file exists to prove the
 # seam compiles, not to be analysed.
-# Pin the default profile for the broad pass, then check every ref10 build
+# Pin the legacy profile for the broad pass, then check every ref10 build
 # explicitly. Otherwise the automatic configuration limit skips profiles.
-	@cppcheck $(CPPCHECK_FLAGS) -UBISCUITS_REF10 -UBISCUITS_REF10_COMPACT \
+	@cppcheck $(CPPCHECK_FLAGS) -DBISCUITS_TWEETNACL -UBISCUITS_REF10 -UBISCUITS_REF10_COMPACT \
 	    -UBISCUITS_REF10_25 -UBISCUITS_REF10_51 -i tests/build $(INCLUDE) src tests
 	@set -e; for width in 25 51; do \
 	    for compact in "" "-DBISCUITS_REF10_COMPACT"; do \

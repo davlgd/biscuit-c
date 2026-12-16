@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 BUILD = Path("build/ref10")
+LEGACY = "-DBISCUITS_TWEETNACL"
 ENABLE = "-DBISCUITS_REF10"
 COMPACT = "-DBISCUITS_REF10_COMPACT"
 LIMBS = ["-DBISCUITS_REF10_25", "-DBISCUITS_REF10_51"]
@@ -27,14 +28,17 @@ def config(cc):
         ([ENABLE, "-DBISCUITS_NO_BUNDLED_CRYPTO"], "requires bundled"),
         ([ENABLE, *LIMBS], "at most one"),
         ([ENABLE, LIMBS[1], "-U__SIZEOF_INT128__"], "requires a 128-bit"),
-        ([COMPACT], "before configuring"),
-        ([LIMBS[0]], "before configuring"),
-        ([LIMBS[1]], "before configuring"),
+        *[([LEGACY, other], "conflicts") for other in
+          [ENABLE, COMPACT, *LIMBS, "-DBISCUITS_NO_BUNDLED_CRYPTO"]],
     ]:
         result = probe(flags)
         if not result.returncode or diagnostic not in result.stderr:
             sys.exit(f"unexpected configuration result for {flags}: {result.stderr}")
 
+    for flags, symbol in [([], "BS_REF10_FULL"), ([COMPACT], "BISCUITS_REF10")]:
+        result = probe(flags, f"#ifndef {symbol}\n#error missing profile\n#endif\n")
+        if result.returncode:
+            sys.exit(result.stderr)
     for flags, wide in [([ENABLE], True), ([ENABLE, "-U__SIZEOF_INT128__"], False),
                         ([ENABLE, LIMBS[0]], False), ([ENABLE, LIMBS[1]], True)]:
         check = "#ifndef" if wide else "#ifdef"
@@ -79,34 +83,38 @@ def main():
         config(args.cc)
     impl = BUILD / "implementation.c"
     impl.write_text('#define BISCUITS_IMPLEMENTATION\n#include <biscuits.h>\n')
+    profiles = [("legacy", [LEGACY])]
     for width in LIMBS:
         for compact in (False, True):
             flags = [ENABLE, width] + ([COMPACT] if compact else [])
             name = width[-2:] + ("-compact" if compact else "-full")
-            print("  REF10", args.task, name, flush=True)
-            if args.task == "memory":
-                check_memory(name, flags, args.clang)
-                continue
-            if args.task == "modes":
-                check_modes(args.cc, flags)
-                continue
-            cmd = [args.cc, *shlex.split(args.flags), *flags]
-            if args.task == "shims":
-                run(*cmd, "tests/conformance/shim.c", "-o", "build/profile-ref10-" + name)
-                continue
-            run(*cmd, "-c", impl, "-o", BUILD / (name + ".o"))
-            run(*cmd, "tests/build/consumer.c", BUILD / (name + ".o"), "-o", BUILD / "consumer")
-            run(BUILD / "consumer")
-            for suite in ("crypto", "request"):
-                extra = shlex.split(args.tiny) if suite == "request" else []
-                run(*cmd, *extra, f"tests/unit/test_{suite}.c", "-o", BUILD / suite)
-                run(BUILD / suite)
-            for profile in ([], shlex.split(args.tiny)):
-                run(*cmd, *profile, "tests/conformance/shim.c", "-o", BUILD / "shim")
-                for samples in ("vendor/biscuit-spec/samples/current", "build/biscuit-auth-7.0.0/samples"):
-                    run(sys.executable, "tests/conformance/run.py", "--ed25519-only",
-                        "--shim", BUILD / "shim", "--samples", samples,
-                        env=dict(os.environ, SHIM_TRACE="1"))
+            profiles.append((name, flags))
+    for name, flags in profiles:
+        print("  REF10", args.task, name, flush=True)
+        if args.task == "memory":
+            check_memory(name, flags, args.clang)
+            continue
+        if args.task == "modes":
+            check_modes(args.cc, flags)
+            continue
+        cmd = [args.cc, *shlex.split(args.flags), *flags]
+        if args.task == "shims":
+            run(*cmd, "tests/conformance/shim.c", "-o", "build/profile-ref10-" + name)
+            continue
+        run(*cmd, "-c", impl, "-o", BUILD / (name + ".o"))
+        run(*cmd, "tests/build/consumer.c", BUILD / (name + ".o"), "-o", BUILD / "consumer")
+        run(BUILD / "consumer")
+        for suite in ("crypto", "request"):
+            extra = shlex.split(args.tiny) if suite == "request" else []
+            run(*cmd, *extra, f"tests/unit/test_{suite}.c", "-o", BUILD / suite)
+            run(BUILD / suite)
+        for profile in ([], shlex.split(args.tiny)):
+            run(*cmd, *profile, "tests/conformance/shim.c", "-o", BUILD / "shim")
+            for samples in ("vendor/biscuit-spec/samples/current", "build/biscuit-auth-7.0.0/samples"):
+                run(sys.executable, "tests/conformance/run.py", "--ed25519-only",
+                    "--shim", BUILD / "shim", "--samples", samples,
+                    env=dict(os.environ, SHIM_TRACE="1"))
+
 
 
 if __name__ == "__main__":
