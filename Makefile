@@ -342,6 +342,18 @@ esp32c5: check-amalgamation esp32c5-report-test
 	@$(PYTHON) examples/esp32c5/build.py
 	@$(PYTHON) examples/esp32c5/report.py
 
+.PHONY: station station-rgb station-test
+station station-rgb: check-amalgamation
+	@mkdir -p $(BUILD)/station
+	@idf.py -C examples/station -B "$(CURDIR)/$(BUILD)/station/$(if $(filter station-rgb,$@),rgb,idf)" \
+	    -D SDKCONFIG="$(CURDIR)/$(BUILD)/station/sdkconfig$(if $(filter station-rgb,$@),-rgb)" \
+	    -D IDF_TARGET=esp32c5 -D STATION_RGB=$(if $(filter station-rgb,$@),ON,OFF) build
+
+station-test: check-amalgamation
+	@mkdir -p $(BUILD)/station
+	@$(CC) $(CFLAGS_ASAN) -O1 examples/station/main/station.c -o $(BUILD)/station/host
+	@$(PYTHON) -B examples/station/check.py --host $(BUILD)/station/host
+
 # Independent consumer with no project-specific arithmetic or aliasing flags.
 .PHONY: example
 example: $(HEADER) | $(BUILD)
@@ -509,11 +521,11 @@ lint: check-amalgamation format-check tidy cppcheck invariants check-metrics \
 
 .PHONY: format
 format:
-	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c
+	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c
 
 .PHONY: format-check
 format-check:
-	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c
+	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c
 
 # ---------------------------------------------------------------------------
 # Measurements

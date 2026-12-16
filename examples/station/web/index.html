@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Biscuit · ESP32-C5</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M22 2A16.3 16.3 0 1 0 34 21Q26 23 25 15Q16 14 22 2"
+            />
+            <path
+              stroke="#fff9ee"
+              stroke-width="4"
+              stroke-linecap="round"
+              d="M10 15h.1M16 24h.1M24 26h.1M15 10h.1"
+            /></svg
+          >Biscuit<span> / </span><small>ESP32-C5</small>
+        </div>
+        <div class="bar">
+          <span id="link" class="pill">USB</span><button id="lang">FR</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="bar title">
+        <h1 data-fr="Station thermique">Thermal station</h1>
+        <div class="switch">
+          <button id="guided" data-fr="Parcours guidé">Guided tour</button
+          ><button id="manual" data-fr="Mode libre">Free mode</button>
+        </div>
+      </div>
+      <section id="guide" class="bar">
+        <strong id="step"></strong>
+        <p id="prompt"></p>
+        <button id="next"></button>
+      </section>
+      <div class="grid">
+        <section class="panel">
+          <h2 data-fr="Chaîne de délégation">Delegation chain</h2>
+          <div id="roles"></div>
+          <details>
+            <summary id="proof"></summary>
+            <pre id="rules"></pre>
+          </details>
+        </section>
+        <section class="panel device">
+          <div class="screen">
+            <div class="bar">
+              <span data-fr="Température de la puce">Chip temperature</span
+              ><span id="clock"></span>
+            </div>
+            <div class="reading"><strong id="temp">—</strong> °C</div>
+            <div class="scale"></div>
+            <div class="bar">
+              <span id="saved">—</span><span id="total"></span>
+            </div>
+          </div>
+          <div id="actions">
+            <button id="read" data-fr="Lire le capteur">Read sensor</button>
+            <button id="record" data-fr="Enregistrer">Record sample</button>
+            <button id="open" data-fr="Ouvrir pour 30 s">Open for 30 s</button>
+            <button id="revoke" data-fr="Révoquer l’équipe">Revoke team</button>
+          </div>
+          <div id="verdict" aria-live="polite">
+            <b id="decision"></b><span id="explain"></span>
+          </div>
+        </section>
+      </div>
+      <section class="panel log">
+        <div class="bar">
+          <h2 data-fr="Décisions de la carte">Board decisions</h2>
+          <span>Ed25519 · ref10</span>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th data-fr="Heure">Time</th>
+                <th data-fr="Jeton">Token</th>
+                <th>Action</th>
+                <th data-fr="Décision">Decision</th>
+                <th data-fr="Durée">Latency</th>
+                <th data-fr="Arène">Arena</th>
+                <th data-fr="Échecs">Failed checks</th>
+              </tr>
+            </thead>
+            <tbody id="history"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer
+        data-fr="Démonstration locale · Les quatre jetons sont publics. RESET sur la carte efface les relevés et la révocation."
+      >
+        Local demo · All four tokens are public. Press RESET on the board to
+        clear samples and revocation.
+      </footer>
+    </main>
+  </body>
+</html>
