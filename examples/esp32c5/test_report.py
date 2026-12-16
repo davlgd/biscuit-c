@@ -6,7 +6,7 @@ from report import ORDER, decode
 
 
 INFO = {"profile": "full", "elf": "a" * 64}
-BEGIN = "BS09 BEGIN full 0.9.0 " + INFO["elf"]
+BEGIN = "BS09 BEGIN full 0.10.0 " + INFO["elf"]
 
 
 def record(phase, token, *, count=80, peak=22400, udp=None, overlap=None):

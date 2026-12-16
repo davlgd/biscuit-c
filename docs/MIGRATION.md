@@ -1,6 +1,12 @@
 # Application API and migration
 
-Version 0.6.0 established the application API baseline. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) records the exact candidate and review decisions. The project remains experimental. The maintainer will decide when to consider 1.0.
+Version 0.6.0 established the application API baseline. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) records the exact candidate and review decisions. The project remains experimental. Earlier upgrade sections describe historical defaults. The maintainer will decide when to consider 1.0.
+
+## Upgrade from 0.9.0 to 0.10.0
+
+Rebuild every translation unit. Full ref10 is now the standard bundled Ed25519 implementation. Use `BISCUITS_REF10_COMPACT` for smaller tables or `BISCUITS_TWEETNACL` to retain the previous verifier. `BISCUITS_REF10` is still accepted. The explicit width switches work on their own. Never combine legacy, ref10 and external providers for Ed25519. The compiler rejects conflicting selections. On a target without arithmetic signed shifts and 32-bit two's complement int, explicitly select legacy or external arithmetic.
+
+Review the [acceptance differences](#upgrade-from-070-to-080) before upgrading. An input accepted by the older verifier may now fail. Never retry a rejection under another profile. The [0.9.0 board measurements](./ESP32-C5.md) found an extra 45,088 bytes of application flash for full ref10 over TweetNaCl. Recheck storage on your target.
 
 ## Upgrade from 0.8.0 to 0.9.0
 

@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 9
+#define BS_VERSION_MINOR 10
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.9.0"
+#define BS_VERSION_STRING "0.10.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes

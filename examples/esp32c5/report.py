@@ -80,7 +80,7 @@ def decode_case(line, expected):
 
 
 def decode(lines, info):
-    expected = f"BS09 BEGIN {info['profile']} 0.9.0 {info['elf']}"
+    expected = f"BS09 BEGIN {info['profile']} 0.10.0 {info['elf']}"
     started = False
     done = False
     cases = []

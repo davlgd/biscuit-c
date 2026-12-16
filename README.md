@@ -4,7 +4,7 @@ biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates 
 
 The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
-**0.9.0 retains the [0.6.0 application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**0.10.0 retains the [0.6.0 application API baseline](./docs/MIGRATION.md).** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
 The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
@@ -43,7 +43,7 @@ Copy [biscuits.h](./biscuits.h) into your project. Define `BISCUITS_IMPLEMENTATI
 
 Include the header normally in other files. Keep the same configuration macros across translation units.
 
-For faster verification in the same header, define `BISCUITS_REF10` before including it or pass `-DBISCUITS_REF10` to the compiler. This opt-in uses additional read-only tables and stricter encoding checks. See [profile selection and compatibility](./docs/MIGRATION.md#upgrade-from-070-to-080) and [measured costs](./docs/QUALIFICATION.md#080-standalone-ref10).
+The standard build uses full ref10. Choose `BISCUITS_REF10_COMPACT` for smaller tables or `BISCUITS_TWEETNACL` for the legacy verifier. Review the [migration notes](./docs/MIGRATION.md#upgrade-from-090-to-0100) and [ESP32-C5 measurements](./docs/ESP32-C5.md) before upgrading.
 
 ## Using the library
 
@@ -70,8 +70,8 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        17301 lines
-header       619851 bytes
+header        17310 lines
+header       620277 bytes
 ```
 <!-- metrics:end -->
 

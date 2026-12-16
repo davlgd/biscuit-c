@@ -312,7 +312,7 @@ ZIG ?= zig
 WASMTIME ?= wasmtime
 example32: $(HEADER) | $(BUILD)
 	@$(CC) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_REF10" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_TWEETNACL" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
 	    $(CC) -m32 -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example32; \
 	    $(BUILD)/example32; \
 	done
@@ -324,7 +324,7 @@ example32: $(HEADER) | $(BUILD)
 example-wasm: $(HEADER) | $(BUILD)
 	@$(ZIG) version
 	@$(WASMTIME) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_REF10" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_TWEETNACL" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
 	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example.wasm; \
 	    $(WASMTIME) --dir $(SAMPLES) $(BUILD)/example.wasm; \
 	done
@@ -480,7 +480,7 @@ cppcheck: $(HEADER)
 # seam compiles, not to be analysed.
 # Pin the default profile for the broad pass, then check every ref10 build
 # explicitly. Otherwise the automatic configuration limit skips profiles.
-	@cppcheck $(CPPCHECK_FLAGS) -UBISCUITS_REF10 -UBISCUITS_REF10_COMPACT \
+	@cppcheck $(CPPCHECK_FLAGS) -DBISCUITS_TWEETNACL -UBISCUITS_REF10 -UBISCUITS_REF10_COMPACT \
 	    -UBISCUITS_REF10_25 -UBISCUITS_REF10_51 -i tests/build $(INCLUDE) src tests
 	@set -e; for width in 25 51; do \
 	    for compact in "" "-DBISCUITS_REF10_COMPACT"; do \

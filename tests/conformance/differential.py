@@ -11,7 +11,7 @@ from run import KNOWN_UNSUPPORTED, Shim, compare, expected_outcome
 def main():
     reference, build, *suites = map(pathlib.Path, sys.argv[1:])
     shims = {name: Shim(build / name) for name in
-             ("profile-default", "profile-small", "provider", "provider-full")}
+             ("profile-default", "profile-small", "profile-ref10-legacy", "provider", "provider-full")}
     for width in ("25", "51"):
         for derivation in ("full", "compact"):
             name = f"profile-ref10-{width}-{derivation}"

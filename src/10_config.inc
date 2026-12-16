@@ -110,8 +110,17 @@
 #define BS_BUNDLED_CRYPTO 1
 #endif
 
-/* Optional, self-contained ref10 verifier. Use the full fixed-base table
- * unless the caller prefers TweetNaCl derivation for open proofs. */
+/* Select the arithmetic once at build time. There is no runtime fallback. */
+#if defined(BISCUITS_TWEETNACL) &&                                             \
+    (defined(BISCUITS_NO_BUNDLED_CRYPTO) || defined(BISCUITS_REF10) ||         \
+     defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||               \
+     defined(BISCUITS_REF10_COMPACT))
+#error "BISCUITS_TWEETNACL conflicts with external or ref10 options"
+#endif
+#if defined(BS_BUNDLED_CRYPTO) && !defined(BISCUITS_TWEETNACL) &&              \
+    !defined(BISCUITS_REF10)
+#define BISCUITS_REF10 1
+#endif
 #if defined(BS_REF10_WIDE) || defined(BS_REF10_FULL)
 #error "BS_REF10_WIDE and BS_REF10_FULL are internal"
 #endif
