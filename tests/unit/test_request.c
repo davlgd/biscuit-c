@@ -36,6 +36,20 @@ static void check_capacity(const bs_request *r, uint8_t *buf, size_t len,
   }
 }
 
+static bs_decision with_reading(bs_request request, const bs_value *operation,
+                                const bs_value *values, bs_diagnostics *info) {
+  bs_value resource = {0};
+  const bs_context_fact facts[3] = {
+      {bs_span_make("operation", 9U), operation, 1U},
+      {bs_span_make("reading", 7U), values, 2U},
+      {bs_span_make("resource", 8U), &resource, 1U}};
+  resource.kind = BS_T_STRING;
+  resource.as.data = bs_span_make("file1", 5U);
+  request.context = facts;
+  request.context_count = 3U;
+  return bs_verify_and_authorize_ex(&request, storage, sizeof storage, info);
+}
+
 static void test_request(void) {
   const char read_policy[] =
       "resource(\"file1\"); operation(\"read\"); allow if true;";
@@ -67,11 +81,6 @@ static void test_request(void) {
     const char special[] = "x\"\0; deny if true;";
     bs_value op = {0};
     bs_value values[2] = {{0}, {0}};
-    bs_context_fact facts[3] = {{bs_span_make("operation", 9U), &op, 1U},
-                                {bs_span_make("reading", 7U), values, 2U},
-                                {bs_span_make("resource", 8U), &op, 1U}};
-    q.context = facts;
-    q.context_count = 3U;
     q.authorizer = bs_span_make(rule, sizeof rule - 1U);
     op.kind = BS_T_STRING;
     op.as.data = bs_span_make("read", 4U);
@@ -79,44 +88,38 @@ static void test_request(void) {
     values[0].as.integer = 42;
     values[1].kind = BS_T_BOOL;
     values[1].as.boolean = 1;
+    d = with_reading(q, &op, values, &info);
+    CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+    op.as.data = bs_span_make(special, sizeof special - 1U);
+    d = with_reading(q, &op, values, NULL);
+    CHECK(d.status == BS_OK && d.kind != BS_DECISION_ALLOW);
+    op.as.data = bs_span_make("read", 4U);
+    op.kind = BS_T_BYTES;
+    d = with_reading(q, &op, values, NULL);
+    CHECK(d.status == BS_OK && d.kind != BS_DECISION_ALLOW);
+    op.kind = BS_T_VARIABLE;
+    d = with_reading(q, &op, values, &info);
+    CHECK(d.status == BS_ERR_ARGUMENT && info.stage == BS_STAGE_CONTEXT);
+    op.kind = BS_T_STRING;
     {
-      bs_value resource = op;
-      resource.as.data = bs_span_make("file1", 5U);
-      facts[2].values = &resource;
-      d = bs_verify_and_authorize_ex(&q, storage, sizeof storage, &info);
-      CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
-      op.as.data = bs_span_make(special, sizeof special - 1U);
-      d = bs_verify_and_authorize(&q, storage, sizeof storage);
-      CHECK(d.status == BS_OK && d.kind != BS_DECISION_ALLOW);
-      op.as.data = bs_span_make("read", 4U);
-      op.kind = BS_T_BYTES;
-      d = bs_verify_and_authorize(&q, storage, sizeof storage);
-      CHECK(d.status == BS_OK && d.kind != BS_DECISION_ALLOW);
-      op.kind = BS_T_VARIABLE;
-      d = bs_verify_and_authorize_ex(&q, storage, sizeof storage, &info);
-      CHECK(d.status == BS_ERR_ARGUMENT && info.stage == BS_STAGE_CONTEXT);
-      op.kind = BS_T_STRING;
-      {
-        const char dates[] = "allow if reading(1970-01-01T00:00:00Z, null);";
-        values[1].as.boolean = 2;
-        d = bs_verify_and_authorize(&q, storage, sizeof storage);
-        CHECK(d.status == BS_ERR_ARGUMENT);
-        values[0].kind = BS_T_DATE;
-        values[0].as.date = 0U;
-        values[1].kind = BS_T_NULL;
-        q.authorizer = bs_span_make(dates, sizeof dates - 1U);
-        d = bs_verify_and_authorize(&q, storage, sizeof storage);
-        CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
-        q.limits.max_syms = 0U;
-        d = bs_verify_and_authorize_ex(&q, storage, sizeof storage, &info);
-        CHECK(d.status == BS_ERR_NOMEM &&
-              info.pressure.resource == BS_RESOURCE_SYMBOLS);
-        q.limits = bs_limits_default();
-      }
-      facts[1].values = NULL;
-      d = bs_verify_and_authorize(&q, storage, sizeof storage);
+      const char dates[] = "allow if reading(1970-01-01T00:00:00Z, null);";
+      values[1].as.boolean = 2;
+      d = with_reading(q, &op, values, NULL);
       CHECK(d.status == BS_ERR_ARGUMENT);
+      values[0].kind = BS_T_DATE;
+      values[0].as.date = 0U;
+      values[1].kind = BS_T_NULL;
+      q.authorizer = bs_span_make(dates, sizeof dates - 1U);
+      d = with_reading(q, &op, values, NULL);
+      CHECK(d.status == BS_OK && d.kind == BS_DECISION_ALLOW);
+      q.limits.max_syms = 0U;
+      d = with_reading(q, &op, values, &info);
+      CHECK(d.status == BS_ERR_NOMEM &&
+            info.pressure.resource == BS_RESOURCE_SYMBOLS);
+      q.limits = bs_limits_default();
     }
+    d = with_reading(q, &op, NULL, NULL);
+    CHECK(d.status == BS_ERR_ARGUMENT);
     REQUIRE(bs_verified_revocation_id(&r, 1U, storage, sizeof storage, &copy) ==
             BS_OK);
     CHECK(copy.length == 64U);
