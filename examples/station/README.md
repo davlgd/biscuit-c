@@ -40,6 +40,27 @@ export PORT=/dev/cu.usbmodem101
 
 Wait for startup, then follow [Show the demo](#show-the-demo).
 
+## Optional on-board RGB feedback
+
+The default image leaves the LED pin alone. Use the optional image only on boards with a GRB addressable pixel wired to GPIO27 and no other device on that pin. The [ESP32-C5-DevKitC-1 guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html) documents this pin. The USB product name identifies the interface and cannot confirm the wiring. Use the same installation precautions as above.
+
+```sh
+make station-rgb
+(cd build/station/rgb && python -m esptool --chip esp32c5 --port "$PORT" write-flash @flash_args)
+```
+
+In free mode, try these actions on a freshly reset board. Allow about two seconds between actions.
+
+| Token | Action | Expected feedback |
+| --- | --- | --- |
+| Reader | Record | Red for denial or error |
+| Owner | Read | Green for success |
+| Team | Record | Blue for a saved sample |
+| Owner | Revoke team | Green for success |
+| Reader | Read | Purple for a revoked token |
+
+The indicator normally clears about 1.5 seconds after the last operation. USB remains authoritative. If the LED transport fails, the pixel may retain its previous color and updates stop until reset.
+
 ## What the board enforces
 
 | Sealed token | Added block | Read | Record | Open window | Revoke team |

@@ -342,11 +342,12 @@ esp32c5: check-amalgamation esp32c5-report-test
 	@$(PYTHON) examples/esp32c5/build.py
 	@$(PYTHON) examples/esp32c5/report.py
 
-.PHONY: station station-test
-station: check-amalgamation
+.PHONY: station station-rgb station-test
+station station-rgb: check-amalgamation
 	@mkdir -p $(BUILD)/station
-	@idf.py -C examples/station -B "$(CURDIR)/$(BUILD)/station/idf" \
-	    -D SDKCONFIG="$(CURDIR)/$(BUILD)/station/sdkconfig" -D IDF_TARGET=esp32c5 build
+	@idf.py -C examples/station -B "$(CURDIR)/$(BUILD)/station/$(if $(filter station-rgb,$@),rgb,idf)" \
+	    -D SDKCONFIG="$(CURDIR)/$(BUILD)/station/sdkconfig$(if $(filter station-rgb,$@),-rgb)" \
+	    -D IDF_TARGET=esp32c5 -D STATION_RGB=$(if $(filter station-rgb,$@),ON,OFF) build
 
 station-test: check-amalgamation
 	@mkdir -p $(BUILD)/station
