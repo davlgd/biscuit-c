@@ -159,9 +159,10 @@ extern "C" {
  * block's next key, which is what proves the chain was not truncated. */
 #ifndef BISCUITS_NO_BUNDLED_CRYPTO
 #define BS_BUNDLED_CRYPTO 1
-#if (-1 >> 1) != -1 || (-1LL >> 1) != -1
-#error "Bundled Ed25519 requires arithmetic signed right shifts"
-#endif
+/* Test the actual C types. Preprocessor expressions would promote both
+ * operands to intmax_t. A negative bound also works in C99. */
+typedef char bs_require_arithmetic_int_shift[(-1 >> 1) == -1 ? 1 : -1];
+typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
 #endif
 
 /* Select the arithmetic once at build time. There is no runtime fallback. */
@@ -186,8 +187,8 @@ extern "C" {
 #error "Select at most one ref10 limb width"
 #endif
 #include <limits.h>
-#if (-1 >> 1) != -1 || UINT_MAX != UINT32_MAX || INT_MIN != INT32_MIN
-#error "ref10 requires arithmetic signed right shifts and 32-bit int"
+#if UINT_MAX != UINT32_MAX || INT_MIN != INT32_MIN
+#error "ref10 requires a 32-bit two's complement int"
 #endif
 #ifndef BISCUITS_REF10_COMPACT
 #define BS_REF10_FULL 1
