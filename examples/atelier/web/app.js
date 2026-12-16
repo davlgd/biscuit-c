@@ -309,20 +309,8 @@ for (const [rule, label] of Object.entries(rules)) {
   const b = create("button", "");
   b.append(create("strong", label), create("span", explanation[rule]));
   b.dataset.rule = rule;
-  b.onclick = run(async () => {
-    const child = nodes.find(
-      (n) =>
-        n.parent === current && !n.sealed && n.profile.checks.at(-1) === rule,
-    );
-    if (child) {
-      select(child);
-      alertUser(
-        "Cette délégation existe déjà. Elle est maintenant sélectionnée.",
-      );
-      return;
-    }
-    await append(current, rule);
-  });
+  // Re-selecting a parent deliberately creates a separate, revocable sibling.
+  b.onclick = run(() => append(current, rule));
   $("#rules").append(b);
 }
 $("#seal").onclick = run(() =>
@@ -411,7 +399,7 @@ async function board(op, node = current) {
     text("#status", "État inconnu");
     text("#detail", "Relis la station avant de réessayer.");
     text("#entries", "Liste indisponible");
-    $("#latest").hidden = true;
+    staleActivity();
     text("#info", "Reconnecter USB");
     $("#info").classList.remove("ok");
     throw e;
@@ -593,7 +581,7 @@ function renderActivity() {
   );
   const log = $("#history");
   const latest = events.find((e) => e.via === "HTTP");
-  $("#latest").hidden = !latest;
+  $("#latest").hidden = !latest || Boolean(snapshot.stale);
   if (latest)
     text(
       "#latest",
@@ -691,12 +679,16 @@ async function refreshActivity() {
         new Date().toLocaleTimeString("fr-FR"),
     );
   } catch {
-    $("#latest").hidden = true;
-    text(
-      "#sync",
-      "Journal indisponible. Les lignes précédentes peuvent être anciennes.",
-    );
+    staleActivity();
   }
+}
+function staleActivity() {
+  if (snapshot) snapshot.stale = true;
+  $("#latest").hidden = true;
+  text(
+    "#sync",
+    "Journal indisponible. Les lignes précédentes peuvent être anciennes.",
+  );
 }
 // Do not race a user action for the only serial port. A failed operation
 // is never submitted again by polling.

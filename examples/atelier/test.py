@@ -229,6 +229,10 @@ class Workshop(unittest.TestCase):
         self.expect("read", other, "allow")
         self.expect("read", self.root, "allow")
         self.expect("read", reader, "allow", "B")
+        replacement = self.child(self.root, "team")
+        self.assertNotEqual(team["blocks"][-1]["id"], replacement["blocks"][-1]["id"])
+        self.expect("read", replacement, "allow")
+        self.expect("read", team, "revoked")
         for i in range(15):
             self.expect("+revoke", self.child(self.root, "reader"), "stored")
         self.expect("+revoke", other, "full")
