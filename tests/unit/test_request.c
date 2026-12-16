@@ -78,6 +78,7 @@ static void test_request(void) {
     bs_diagnostics info;
     bs_span revoked;
     const char rule[] = "allow if reading(42, true), operation(\"read\");";
+    const char dates[] = "allow if reading(1970-01-01T00:00:00Z, null);";
     const char special[] = "x\"\0; deny if true;";
     bs_value op = {0};
     bs_value values[2] = {{0}, {0}};
@@ -102,7 +103,6 @@ static void test_request(void) {
     CHECK(d.status == BS_ERR_ARGUMENT && info.stage == BS_STAGE_CONTEXT);
     op.kind = BS_T_STRING;
     {
-      const char dates[] = "allow if reading(1970-01-01T00:00:00Z, null);";
       values[1].as.boolean = 2;
       d = with_reading(q, &op, values, NULL);
       CHECK(d.status == BS_ERR_ARGUMENT);
