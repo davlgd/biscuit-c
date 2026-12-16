@@ -437,14 +437,25 @@ dialog::backdrop {
   font-weight: bold;
 }
 #tree {
+  appearance: none;
   width: 100%;
   margin: 4px 0 2px;
-  padding: 9px 6px;
+  padding: 9px 40px 9px 12px;
+  text-overflow: ellipsis;
   color: var(--ink);
-  background: white;
+  background: white
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 5.5 8 10.5 13 5.5' fill='none' stroke='%23193f37' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
   border: 1px solid #c0d0c6;
   border-radius: 8px;
   font: inherit;
+}
+@media (forced-colors: active) {
+  #tree {
+    appearance: auto;
+    background-image: none;
+    padding-right: 12px;
+  }
 }
 #rights,
 #conditions {
