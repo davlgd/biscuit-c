@@ -86,7 +86,7 @@ The [provider checks](../providers/README.md) add eight ephemeral cases with P-3
 - Local tests used macOS arm64, Apple Clang 21, Rust 1.100.1 and OpenSSL 4.1.1. C99, C17 and C23 consumers ran at two optimization levels. The Linux jobs add GCC and MemorySanitizer for the core.
 - The [portability run](https://github.com/davlgd/biscuits.h/actions/runs/49615922201/job/152797696433) executed the same sealed example on Linux i386 with GCC 15.2 and wasm32-wasi with Zig 0.14.1 and Wasmtime 51.0.0. Both used 4-byte pointers and 8-byte arena alignment. Read was allowed and write denied.
 - The i386 example peaked at 262,252 and 29,644 bytes with default and small pools. The wasm32 example peaked at 281,836 and 32,588 bytes. See [measurements](./SAFETY.md#measured-profiles) for macOS, stack estimates and storage outside the arena.
-- The [workflow](../.github/workflows/ci.yml) runs AddressSanitizer and UndefinedBehaviorSanitizer on the core and eight C profiles. The system libcrypto binary has its own allocator and build flags. Check each run for actual outcomes.
+- The [workflow](../.github/workflows/ci.yml) runs AddressSanitizer and UndefinedBehaviorSanitizer on the core and nine C profiles. The system libcrypto binary has its own allocator and build flags. Check each run for actual outcomes.
 
 ## Limits before a stable release
 
