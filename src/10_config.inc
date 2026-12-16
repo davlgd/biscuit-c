@@ -108,7 +108,7 @@
  * block's next key, which is what proves the chain was not truncated. */
 #ifndef BISCUITS_NO_BUNDLED_CRYPTO
 #define BS_BUNDLED_CRYPTO 1
-#if (-1 >> 1) != -1 || (-INT64_C(1) >> 1) != -1
+#if (-1 >> 1) != -1 || (-1LL >> 1) != -1
 #error "Bundled Ed25519 requires arithmetic signed right shifts"
 #endif
 #endif
