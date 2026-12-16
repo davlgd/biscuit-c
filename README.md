@@ -57,6 +57,7 @@ The lower-level `bs_authorize` evaluates an already prepared world. Its separate
 
 - [Public API and lifetime contracts](./src/20_api.inc)
 - [Memory sizing, error handling and portability](./docs/SAFETY.md)
+- [Try offline delegation and revocation on an ESP32-C5](./examples/station/README.md)
 - [ESP32-C5 latency and memory results](./docs/ESP32-C5.md) and [test harness](./examples/esp32c5/README.md)
 - [Builds, test coverage and remaining limits](./docs/QUALIFICATION.md)
 - [Test results and compatibility with biscuit-auth 7.0.0](./tests/conformance/README.md)
