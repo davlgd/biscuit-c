@@ -33,13 +33,14 @@ int main(void) {
   workspace = malloc(CAPACITY);
   if (!workspace)
     return 1;
-  char line[TEXT + 64], reply[REPLY];
+  char line[TEXT + 64], reply[ACTIVITY_BYTES];
   while (fgets(line, sizeof line, stdin)) {
     line[strcspn(line, "\n")] = 0;
     if (!strcmp(line, "REBOOT")) {
       deadline = tick = samples = 0;
       last = 0;
       list = persisted;
+      memset(&history, 0, sizeof history);
       storage_fault = fail = offline = false;
       continue;
     }
@@ -60,8 +61,10 @@ int main(void) {
       return 2;
     *text++ = 0;
     bool usb = line[0] == '+';
-    size_t n = execute(line + (usb ? 1 : 0), bs_span_make(text, strlen(text)),
-                       usb, reply);
+    size_t n = usb && !strcmp(line + 1, "activity") && !*text
+                   ? activity(reply, sizeof reply)
+                   : execute(line + (usb ? 1 : 0),
+                             bs_span_make(text, strlen(text)), usb, reply);
     if (!n)
       return 3;
     puts(reply);

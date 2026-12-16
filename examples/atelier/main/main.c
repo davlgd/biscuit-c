@@ -205,19 +205,29 @@ static void dispatch(char *line, size_t used) {
   size_t len = strlen(text);
   if (len > TEXT)
     return;
-  char frame[12 + REPLY + 1];
+  /* Only the serial task owns this buffer. HTTP keeps its small reply. */
+  static char frame[12 + ACTIVITY_BYTES + 1];
   memcpy(frame, line, 12);
-  size_t n = !strcmp(op, "loop")
-                 ? loop_read(text, frame + 12)
-                 : submit(op, bs_span_make(text, len), true, frame + 12);
+  size_t n;
+  if (!strcmp(op, "activity") && !len) {
+    if (xSemaphoreTake(gate, pdMS_TO_TICKS(1000)) != pdTRUE)
+      return;
+    n = activity(frame + 12, ACTIVITY_BYTES);
+    xSemaphoreGive(gate);
+  } else if (!strcmp(op, "loop")) {
+    n = loop_read(text, frame + 12);
+  } else {
+    n = submit(op, bs_span_make(text, len), true, frame + 12);
+  }
   if (!n)
     return;
   frame[12 + n] = '\n';
   size_t total = 13 + n;
   for (size_t i = 0; i < total;) {
+    size_t chunk = total - i > 256 ? 256 : total - i;
     int sent =
-        usb_serial_jtag_write_bytes(frame + i, total - i, pdMS_TO_TICKS(250));
-    if (sent <= 0 || (size_t)sent > total - i)
+        usb_serial_jtag_write_bytes(frame + i, chunk, pdMS_TO_TICKS(250));
+    if (sent <= 0 || (size_t)sent > chunk)
       break;
     i += (size_t)sent;
   }

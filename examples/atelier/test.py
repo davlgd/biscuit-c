@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from demo import OUT, issue, transfer
+from demo import OUT, call, issue, transfer
 
 
 class Workshop(unittest.TestCase):
@@ -115,6 +115,72 @@ class Workshop(unittest.TestCase):
         self.send("REBOOT")
         self.expect("read", visitor, "deny")
         self.assertEqual(self.expect("read", reader, "allow")["count"], 0)
+
+    def activity(self):
+        self.send("+activity ")
+        result = json.loads(self.boards["A"].stdout.readline())
+        self.assertEqual(result["status"], "activity")
+        return result["events"]
+
+    def test_activity(self):
+        self.assertEqual(self.activity(), [])
+        self.expect("activity", "", "invalid")
+        self.expect("+info", "", "ready")
+        self.assertEqual(self.activity(), [])
+        reader = self.child(self.root, "reader")
+        ref = reader["blocks"][-1]["id"][:16]
+        self.expect("read", reader, "allow")
+        first = self.activity()
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first, self.activity())
+        self.assertEqual(
+            (first[0]["via"], first[0]["ref"], first[0]["temp"]), ("HTTP", ref, 234)
+        )
+        self.expect("+record", reader, "deny")
+        self.expect("read", reader["token"], "invalid")
+        self.send("SENSOR")
+        self.expect("read", reader, "sensor")
+        self.expect("+revoke", reader, "stored")
+        self.expect("read", reader, "revoked")
+        self.expect("+clear", "CLEAR", "cleared")
+        events = self.activity()
+        self.assertEqual(
+            [e["status"] for e in events],
+            ["cleared", "revoked", "stored", "sensor", "invalid", "deny", "allow"],
+        )
+        self.assertEqual([e["ref"] for e in events], ["", ref, ref, ref, "", ref, ref])
+        self.assertTrue(all(e["temp"] is None for e in events[:-1]))
+        self.assertEqual(events[5]["via"], "USB")
+        self.send("REBOOT")
+        self.assertEqual(self.activity(), [])
+        expected = []
+        for i in range(63):
+            command = ("+read", "record", "read")[i % 3]
+            self.expect(command, reader, "deny" if command == "record" else "allow")
+            expected.insert(
+                0, ("USB" if command.startswith("+") else "HTTP", command.lstrip("+"))
+            )
+            if i in (19, 20, 62):
+                rows = self.activity()
+                self.assertEqual([(e["via"], e["op"]) for e in rows], expected[:20])
+                self.assertNotIn(reader["share"], json.dumps(rows))
+
+    def test_activity_frame(self):
+        class Link:
+            def write(self, frame):
+                nonce = frame.split()[1]
+                data = json.dumps(
+                    {"status": "activity", "events": ["x" * 3700]}
+                ).encode()
+                self.row = b"A1 " + nonce + b" " + data + b"\n"
+                return len(frame)
+
+            def readline(self, limit):
+                n = min(limit, 197)
+                part, self.row = self.row[:n], self.row[n:]
+                return part
+
+        self.assertEqual(len(call(Link(), "activity")["events"][0]), 3700)
 
     def test_sensor(self):
         self.send("SENSOR")
