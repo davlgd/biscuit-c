@@ -82,7 +82,7 @@ These figures describe the generated source. Measure the [compiled object and st
 <!-- metrics:begin -->
 ```text
 header        20824 lines
-header       750257 bytes
+header       750263 bytes
 ```
 <!-- metrics:end -->
 

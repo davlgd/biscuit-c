@@ -9594,7 +9594,7 @@ static bse_uECC_word_t
 bse_EccPoint_compute_public_key(bse_uECC_word_t *result,
                                 const bse_uECC_word_t *private_key,
                                 bse_uECC_Curve curve) {
-  bse_uECC_word_t tmp1[12];
+  bse_uECC_word_t tmp1[13] = {0};
   bse_uECC_word_t tmp2[12];
   if (!bse_EccPoint_mult_G(result, private_key, tmp1, tmp2, curve)) {
     bse_clear(tmp1, sizeof tmp1);
