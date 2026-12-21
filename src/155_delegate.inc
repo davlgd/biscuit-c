@@ -26,6 +26,7 @@ static bs_status bs_open_prefix(bs_span parent, const bs_token *t,
                                 bs_span *out) {
   bs_cursor c = bs_cursor_make(parent);
   bs_pb_field field;
+  uint8_t tag, len;
   size_t i;
   if (t->sealed || t->has_root_key_id)
     return BS_ERR_UNSUPPORTED;
@@ -39,8 +40,8 @@ static bs_status bs_open_prefix(bs_span parent, const bs_token *t,
   if (bs_cursor_left(&c) != 36U || !bs_span_slice(parent, 0, c.off, out) ||
       !bs_pb_next(&c, &field) || field.number != BS_F_BISCUIT_PROOF ||
       field.wire != BS_PB_BYTES || !bs_cursor_done(&c) || t->proof.n != 32U ||
-      field.bytes.n != 34U || field.bytes.p[0] != 10U ||
-      field.bytes.p[1] != 32U)
+      field.bytes.n != 34U || !bs_span_at(field.bytes, 0, &tag) ||
+      !bs_span_at(field.bytes, 1, &len) || tag != 10U || len != 32U)
     return BS_ERR_MALFORMED;
   return BS_OK;
 }
