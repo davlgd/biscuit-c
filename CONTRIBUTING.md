@@ -92,6 +92,16 @@ Target `main` and link the issue. Describe the observable change, the checks you
 
 Before merging, resolve review findings and repeat affected checks. For milestone work, record agreement from the adversarial reviewer on the final revision. Publish a version tag only after the milestone criteria and CI pass on the integrated revision.
 
+## Publish a version
+
+1. Include English notes in `docs/releases/X.Y.Z.md` in the release PR. Describe the changes, upgrade steps, validation and known limits. Align all four `BS_VERSION_*` macros with the version. Run `python3 tools/test_release.py` from the repository root.
+2. Record explicit independent agreement on the final revision, including the notes. Check that the integrated tree matches the reviewed tree. Confirm the milestone named `X.Y.Z` has no open issues and both CI and CodeQL succeeded on that commit on `main`.
+3. Create and push a new annotated `vX.Y.Z` tag on that commit. This is the maintainer's approval to publish. The [release workflow](./.github/workflows/release.yml) checks the tag and automated evidence. The review decision remains the maintainer's responsibility. Close the milestone after tagging.
+
+The workflow accepts only the newest stable version. It reads `biscuit.h` from the Git object for the tagged commit, creates a draft and checks the names, sizes and SHA-256 digests of both uploaded assets before publication. Download both files from the published release and verify the checksum. Never replace an existing release or move a tag.
+
+To check eligibility without writing to GitHub, fetch tags and `origin/main` in a full clone, sign in with GitHub CLI and run `python3 -I tools/release.py vX.Y.Z` before publication. For a missed trigger or a failed check, resolve the reason first. Run **Publish biscuit.h** from **main** with the existing tag. Any existing release or draft blocks another attempt. Inspect partial drafts and resolve them explicitly before retrying. The first release, `v0.13.0`, uses notes from main because the pinned tag predates this workflow.
+
 ## Contributions made with AI tools
 
 AI-assisted contributions are welcome. Disclosure and AI-specific commit trailers are optional. The author remains responsible for the change, its tests and the accuracy of the review. The same reporting rules apply to everyone.

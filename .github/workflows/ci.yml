@@ -26,6 +26,7 @@ jobs:
         with:
           submodules: recursive
       - run: make check-amalgamation check-ref10
+      - run: python3 tools/test_release.py
 
   build:
     strategy:
