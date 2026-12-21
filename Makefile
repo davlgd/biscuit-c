@@ -248,15 +248,23 @@ provider-full: provider
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full --samples $(BUILD)/$(V7_PACKAGE)/samples
 
+.PHONY: embedded-ecdsa
+embedded-ecdsa: $(HEADER) samples-v7
+	@$(CC) $(EC_CFLAGS) -DBISCUIT_BUNDLED_ECDSA $(SHIM_SRC) -o $(BUILD)/embedded384
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/embedded384 --p384 --samples $(BUILD)/$(V7_PACKAGE)/samples
+	@$(CC) $(EC_CFLAGS) -DBISCUIT_BUNDLED_ECDSA -DBISCUIT_WITH_P256 $(SHIM_SRC) -o $(BUILD)/embedded-full
+	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/embedded-full --samples $(BUILD)/$(V7_PACKAGE)/samples
+
 # Build from the same checked archive and its own Cargo.lock.
 REF_DIR := $(BUILD)/reference/$(V7_PACKAGE)
-provider-reference: provider-full
+provider-reference: provider-full embedded-ecdsa
 	@mkdir -p $(BUILD)/reference
 	@tar -xzf $(V7_ARCHIVE) -C $(BUILD)/reference
 	@cp tests/conformance/provider.rs $(REF_DIR)/provider.rs
 	@printf '\n[[bin]]\nname="provider-ref"\npath="provider.rs"\n' >> $(REF_DIR)/Cargo.toml
 	@cargo build --locked --manifest-path $(REF_DIR)/Cargo.toml --bin provider-ref
 	@$(PYTHON) tests/conformance/provider.py $(BUILD)/provider-full $(REF_DIR)/target/debug/provider-ref
+	@$(PYTHON) tests/conformance/provider.py $(BUILD)/embedded-full $(REF_DIR)/target/debug/provider-ref
 
 # Evaluate the same bytes and Datalog live with the locked Rust reference.
 .PHONY: differential

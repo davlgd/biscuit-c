@@ -22,6 +22,14 @@ Increasing `BS_SODIUM_MAX_MESSAGE` at build time increases the adapter's stack r
 
 A message above capacity returns `BS_ERR_LIMIT`. Initialization and proof derivation failures return `BS_ERR_PROVIDER`. A failed signature check returns `BS_ERR_SIGNATURE`. All three stop authorization without retrying another implementation. Run the tests on the exact libsodium build you plan to ship. They cover Ed25519 vectors, revocation, capacity boundaries, an injected initialization failure and both sample suites with three arena profiles. The system library is outside the adapter's sanitizer coverage.
 
+## Single-header ECDSA
+
+Define `BISCUIT_BUNDLED_ECDSA` in every translation unit for P-384/SHA-384. Add `BISCUIT_WITH_P256` to accept P-256/SHA-256 as well. Use the same [request policy](#choose-a-profile) as the OpenSSL provider. Do not link the two providers together. Run `make embedded-ecdsa` for both builds and `make provider-reference` to include freshly generated reference tokens.
+
+The implementation streams signed spans and uses stack buffers, including a 256-byte conversion buffer. DER signatures must round-trip exactly. The request API checks both equivalent revocation identifiers. An open token contains a delegation secret. Protect the original token and task stack. The adapter clears its point buffers and the import clears the local private scalar and regularized copies. This does not guarantee erasure of compiler spills or all internal arithmetic temporaries.
+
+The [import tool](../tools/import_ec.py) selects portable 32-bit C from [micro-ecc](https://github.com/kmackay/micro-ecc/tree/13d27b5c093ff99246b87bad0b4e496afcd5fa41) and SHA-2 and DER routines from [BearSSL 0.6](https://bearssl.org/). Their license notices ship in the header. The tool pins both source archives, prefixes internal declarations and excludes signing and RNG configuration. It enables the upstream constant-time and cache-safe options for key derivation. Timing still depends on target instructions and compiler output. No side-channel certification is implied.
+
 ## ECDSA with OpenSSL 3
 
 Use [openssl.c](./openssl.c) for ECDSA P-384 with SHA-384 and optional P-256 with SHA-256. The default [header](../biscuit.h) has no OpenSSL dependency. P-384 is classical cryptography. Choosing this profile does not provide post-quantum protection.

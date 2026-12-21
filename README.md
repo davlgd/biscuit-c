@@ -2,7 +2,7 @@
 
 biscuit-c verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates authorization policies in C. It targets gateways and embedded applications that need offline decisions with a fixed memory budget.
 
-The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
+The default Ed25519 build ships as one header and uses the buffer you provide for working storage. Define `BISCUIT_BUNDLED_ECDSA` for single-header P-384 and add `BISCUIT_WITH_P256` for P-256. Enable the algorithms in the request policy as well. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
 **0.11.0 renames the header and build options. Follow the [migration guide](./docs/MIGRATION.md) and rebuild all translation units.** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. Version 0.12 adds optional sealed delegation. Issuance and post-quantum protection are outside the library. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
@@ -81,8 +81,8 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        17935 lines
-header       642055 bytes
+header        20824 lines
+header       750263 bytes
 ```
 <!-- metrics:end -->
 
