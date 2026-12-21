@@ -1,0 +1,42 @@
+name: Publish biscuit.h
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing reviewed version tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-biscuit-c
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'davlgd/biscuit-c' &&
+      ((github.event_name == 'push' && github.event.created && !github.event.deleted && !github.event.forced) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      issues: read
+    steps:
+      # Only main supplies executable code. Treat the tagged header as bytes.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the release and publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+        run: python3 -I tools/release.py --publish "$VERSION_TAG"

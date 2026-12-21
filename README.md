@@ -34,7 +34,9 @@ If the sample is missing, initialize the [specification submodule](./CONTRIBUTIN
 
 ## Installation
 
-Copy [biscuit.h](./biscuit.h) into your project. Define `BISCUIT_IMPLEMENTATION` in exactly one C source file.
+Download [biscuit.h](https://github.com/davlgd/biscuit-c/releases/latest/download/biscuit.h) and [biscuit.h.sha256](https://github.com/davlgd/biscuit-c/releases/latest/download/biscuit.h.sha256) from the [latest release](https://github.com/davlgd/biscuit-c/releases/latest). For reproducible builds, replace `latest/download` with `download/v0.13.0` or the tag you need. Run `sha256sum -c biscuit.h.sha256` on Linux or `shasum -a 256 -c biscuit.h.sha256` on macOS in the download directory.
+
+Copy the verified header into your project. Define `BISCUIT_IMPLEMENTATION` in exactly one C source file.
 
 ```c
 #define BISCUIT_IMPLEMENTATION
