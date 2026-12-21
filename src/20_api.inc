@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 11
+#define BS_VERSION_MINOR 12
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.11.0"
+#define BS_VERSION_STRING "0.12.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -962,3 +962,25 @@ bs_verify_and_authorize_ex(const bs_request *r, void *storage, size_t capacity,
 BS_API BS_MUST_USE bs_decision bs_verify_and_authorize(const bs_request *r,
                                                        void *storage,
                                                        size_t capacity);
+
+#ifdef BISCUIT_ATTENUATION
+/* The trusted signer consumes its arguments synchronously. Sign the exact
+ * concatenation with Ed25519, erase private copies, never retain pointers.
+ * The example provider uses libsodium. No issuer key is passed here. */
+typedef bs_status (*bs_sign_fn)(bs_span seed, const bs_span *parts,
+                                size_t count, uint8_t signature[64]);
+typedef struct bs_delegation {
+  bs_status status;
+  size_t length; /* zero unless successful */
+} bs_delegation;
+
+/* Append check if operation("read") and seal. Only the application may supply
+ * operation facts. Reauthorize the result. Parent and fresh 32-byte random
+ * seed are secret. The caller owns and erases both. Use disjoint buffers.
+ * Ed25519 first-party chains only, no root id, one to seven input blocks.
+ * Revocations are an array of 64-byte identifiers. */
+BS_API BS_MUST_USE bs_delegation
+bs_seal_for_read(bs_span parent, bs_span root, const bs_revocation_id *revoked,
+                 size_t count, bs_span fresh, bs_sign_fn sign, void *storage,
+                 size_t capacity, void *out, size_t out_capacity);
+#endif

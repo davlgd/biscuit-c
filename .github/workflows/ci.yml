@@ -118,6 +118,8 @@ jobs:
         with:
           submodules: recursive
       - run: sudo apt-get update && sudo apt-get install -y libsodium-dev
+      - run: make delegation CC=gcc
+      - run: make delegation CC=clang SODIUM_CFLAGS='$(CFLAGS_ASAN) -O1'
       - run: make sodium CC=gcc
       - run: make sodium CC=clang SODIUM_CFLAGS='$(CFLAGS_ASAN) -O1'
 

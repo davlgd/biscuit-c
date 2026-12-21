@@ -50,6 +50,7 @@ PARTS = [
     "140_parse.inc",
     "145_authorize.inc",
     "150_request.inc",
+    "155_delegate.inc",
     "99_epilogue.inc",
 ]
 
