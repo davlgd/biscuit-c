@@ -73,6 +73,7 @@ class Publication(unittest.TestCase):
             return self.releases
         if path == "releases" and method == "POST":
             self.assertTrue(data["draft"])
+            self.assertNotIn("target_commitish", data)
             self.draft = dict(data, id=8, prerelease=False, assets=[], html_url="example")
             return self.draft
         self.assertEqual(path, "releases/8")
@@ -115,6 +116,12 @@ class Publication(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.publish()
         self.runs.extend([run, dict(run, id=9, conclusion="failure")])
+        with self.assertRaises(SystemExit):
+            self.publish()
+        self.assertFalse(self.writes)
+
+    def test_lightweight_tag(self):
+        self.ref = {"type": "commit", "sha": self.sha}
         with self.assertRaises(SystemExit):
             self.publish()
         self.assertFalse(self.writes)

@@ -133,7 +133,9 @@ def run(tag, publish, expected):
     require(not any(r["tag_name"] == tag for r in releases), "tag already has a release or draft")
     if not publish:
         return
-    draft = api("releases", method="POST", data={**metadata, "draft": True, "target_commitish": sha})
+    # The annotated tag already exists. Supplying an older target_commitish
+    # could require workflow write permissions for an unrelated CI change.
+    draft = api("releases", method="POST", data={**metadata, "draft": True})
     rid = int(draft["id"])
     print(f"Created draft {rid}", flush=True)
     for name, content in files.items():
