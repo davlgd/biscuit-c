@@ -30,6 +30,8 @@ PARTS = [
     "45_ed25519.inc",
     "45_ref10.inc",
     "46_verify.inc",
+    "46_import.inc",
+    "46_ecdsa.inc",
     "47_chain.inc",
     "50_pb.inc",
     "55_base64.inc",

@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 12
+#define BS_VERSION_MINOR 13
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.12.0"
+#define BS_VERSION_STRING "0.13.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -355,7 +355,7 @@ bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]);
 #endif
 
 /* Compile the optional provider separately with the same configuration. */
-#ifdef BISCUIT_WITH_P384
+#if defined(BISCUIT_WITH_P384) && !defined(BISCUIT_BUNDLED_ECDSA)
 bs_status bs_ec_verify_parts(bs_public_key key, bs_span signature,
                              const bs_span *parts, size_t count);
 bs_status bs_ec_verify_proof(bs_public_key key, bs_span proof);

@@ -1,5 +1,8 @@
 /* Optional OpenSSL 3 provider. It owns heap allocations outside the arena. */
 #include "biscuit.h"
+#ifdef BISCUIT_BUNDLED_ECDSA
+#error "Choose one ECDSA provider"
+#endif
 #include <string.h>
 #include <openssl/bn.h>
 #include <openssl/core_names.h>

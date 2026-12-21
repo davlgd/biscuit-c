@@ -175,6 +175,9 @@ typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
 
 /* P-256 interoperability requires both a build opt-in and application policy.
  */
+#if defined(BISCUIT_BUNDLED_ECDSA) && !defined(BISCUIT_WITH_P384)
+#define BISCUIT_WITH_P384
+#endif
 #if defined(BISCUIT_WITH_P256) && !defined(BISCUIT_WITH_P384)
 #error "BISCUIT_WITH_P256 requires BISCUIT_WITH_P384"
 #endif
