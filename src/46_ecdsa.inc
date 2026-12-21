@@ -2,8 +2,9 @@
 /* Both the key and all message spans are borrowed until return. No message
  * copy, heap, signing entry point or shared mutable state. */
 static bse_uECC_Curve bs_ec_curve(bs_public_key key, unsigned *width) {
-  if (key.key.p == NULL || key.key.n == 0U ||
-      (key.key.p[0] != 2U && key.key.p[0] != 3U))
+  uint8_t prefix;
+  if (key.key.p == NULL || !bs_span_at(key.key, 0U, &prefix) ||
+      (prefix != 2U && prefix != 3U))
     return NULL;
   if (key.alg == BS_ALG_SECP384R1 && key.key.n == 49U) {
     *width = 48U;
