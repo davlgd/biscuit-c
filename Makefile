@@ -531,11 +531,11 @@ lint: check-amalgamation format-check tidy cppcheck invariants check-metrics \
 
 .PHONY: format
 format:
-	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c examples/station/main/pixel.h examples/atelier/host.c examples/atelier/main/main.c examples/atelier/main/core.h
+	@$(CLANG_FORMAT) -i src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c tests/build/delegate.c examples/esp32c5/probe.c examples/station/main/station.c examples/station/main/pixel.h examples/atelier/host.c examples/atelier/main/main.c examples/atelier/main/core.h
 
 .PHONY: format-check
 format-check:
-	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c examples/esp32c5/probe.c examples/station/main/station.c examples/station/main/pixel.h examples/atelier/host.c examples/atelier/main/main.c examples/atelier/main/core.h
+	@$(CLANG_FORMAT) --dry-run --Werror src/*.inc $(ALL_C) providers/*.c tests/build/sodium.c tests/build/delegate.c examples/esp32c5/probe.c examples/station/main/station.c examples/station/main/pixel.h examples/atelier/host.c examples/atelier/main/main.c examples/atelier/main/core.h
 
 # ---------------------------------------------------------------------------
 # Measurements
@@ -561,3 +561,8 @@ check-metrics: $(HEADER)
 .PHONY: clean
 clean:
 	@rm -rf $(BUILD)
+
+.PHONY: delegation
+delegation: $(HEADER) samples-v7
+	@$(CC) $(SODIUM_CFLAGS) $(shell pkg-config --cflags libsodium) tests/build/delegate.c $(SODIUM_LIBS) -o $(BUILD)/delegate
+	@$(PYTHON) -c 'from pathlib import Path;import json,sys;p=Path("$(BUILD)/$(V7_PACKAGE)/samples"); s=json.loads((p/"samples.json").read_text()); sys.stdout.buffer.write(bytes.fromhex(s["root_public_key"])+(p/s["testcases"][0]["filename"]).read_bytes())' | $(BUILD)/delegate --check

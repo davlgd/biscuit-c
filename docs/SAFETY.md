@@ -131,3 +131,11 @@ The [stack report](../tools/stack_usage.py) combines compiler frame sizes and a 
 7. Compare protocol changes with the [pinned specification](../vendor/biscuit-spec) and both [sample suites](../tests/conformance/README.md).
 
 The [contribution guide](../CONTRIBUTING.md#check-your-change) lists the commands. A passing run establishes evidence for that revision, build and test corpus only.
+
+## Sealed delegation
+
+The optional helper verifies first-party Ed25519 chains with v0 or v1 signatures, no root id, one to seven input blocks and a canonical trailing open proof. The new block always uses signature version 1. This profile requires a trust policy that permits v0 parents. Reject use under stricter policies. The compiled block limit must also accommodate the child. Signatures are checked before delegation. No Datalog evaluation takes place during delegation.
+
+Input plus 160 bytes must fit the 8192-byte envelope and the supplied output. Provide separate arena storage for chain parsing and verification. The implementation uses it twice, once for each chain. Supply at most 256 Ed25519 revocation identifiers of length 64. A matching identifier returns BS_ERR_DISABLED. Only BS_OK returns a usable length. The result holds no pointers. A callback error or an invalid signature must abort the operation.
+
+Keep all inputs immutable, separate from the arena and output for the whole call. The enabled feature checks disjointness with uintptr_t on flat address systems. The trusted callback signs each exact concatenation synchronously. It must not retain pointers, log material, reenter the request or alter buffers. Erase provider-side private copies before returning. Protect the parent and seed, never transmit them with the child, and use the platform's secure erasure function after their last use. The original holder can still delegate from the parent. Do not rely on the child to revoke that capability.

@@ -4,7 +4,7 @@ biscuit-c verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates a
 
 The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
-**0.11.0 renames the header and build options. Follow the [migration guide](./docs/MIGRATION.md) and rebuild all translation units.** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**0.11.0 renames the header and build options. Follow the [migration guide](./docs/MIGRATION.md) and rebuild all translation units.** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. Version 0.12 adds optional sealed delegation. Issuance and post-quantum protection are outside the library. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
 The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
@@ -65,6 +65,14 @@ The lower-level `bs_authorize` evaluates an already prepared world. Its separate
 - [Builds, test coverage and remaining limits](./docs/QUALIFICATION.md)
 - [Test results and compatibility with biscuit-auth 7.0.0](./tests/conformance/README.md)
 
+## Optional delegation
+
+Enable `BISCUIT_ATTENUATION` to append the single restriction `check if operation("read");` and seal a child using `bs_seal_for_read`. This feature requires a trusted Ed25519 signing callback, a fresh independent 32-byte cryptographically random seed per seal and a flat address space with uintptr_t. The default verifier has no signing dependency. With libsodium development headers and pkg-config, run `make delegation` to exercise the [Unix test adapter](tests/build/delegate.c) on disposable test material.
+
+**Reserve operation facts for the application.** Supply exactly one per decision. Trusted issuers and trusted rules must never add operation facts. The check tests existence, so an extra read fact could satisfy it during a write. Reverify and authorize each use of the child, including current revocations. The original open token keeps its rights.
+
+Read the [delegation contract](docs/SAFETY.md#sealed-delegation) before enabling the option.
+
 ## Size
 
 See the [28 KiB micro profile](./docs/SAFETY.md#micro-profile) for tightly constrained workloads. For larger working buffers, try `bs_limits_small()` or the [32 KiB configuration](./docs/SAFETY.md#tiny-profile). See the [measured profiles](./docs/SAFETY.md#measured-profiles) for pool sizes, peak usage and portability checks.
@@ -73,8 +81,8 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        17721 lines
-header       633664 bytes
+header        17935 lines
+header       642055 bytes
 ```
 <!-- metrics:end -->
 
