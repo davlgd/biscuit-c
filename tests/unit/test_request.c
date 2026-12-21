@@ -42,7 +42,6 @@ static void check_capacity(const bs_request *r, uint8_t *buf, size_t len,
     d.status = BS_OK;
     d.kind = BS_DECISION_DENY;
     CHECK(!bs_decision_allows(d));
-    d.kind = BS_DECISION_ALLOW;
     CHECK(d.status == BS_OK && info.stage == BS_STAGE_COMPLETE &&
           info.pressure.resource == BS_RESOURCE_NONE);
   }
