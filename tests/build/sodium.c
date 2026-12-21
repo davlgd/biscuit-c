@@ -2,8 +2,8 @@
 #include <sodium.h>
 #include <stdio.h>
 #include <string.h>
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 #include "../unit/bs_test.h"
 
 static int unavailable;

@@ -29,8 +29,8 @@
 
 #define BS_ASSERT(cond) assert(cond)
 
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 
 /* Deliberately modest. A verifier embedded in a proxy is given a scratch
  * buffer, not a heap, and 64 KB is a realistic one; sizing this generously

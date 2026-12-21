@@ -116,7 +116,7 @@ def render(tar):
             if prototype:
                 source = source.split("{", 1)[0].rstrip() + ";"
             if full_only:
-                source = f"#ifndef BISCUITS_REF10_COMPACT\n{source}\n#endif"
+                source = f"#ifndef BISCUIT_REF10_COMPACT\n{source}\n#endif"
             blocks.append(source)
         return "\n\n".join(blocks)
 
@@ -124,13 +124,13 @@ def render(tar):
         return f"#ifdef {WIDE}\n{a}\n#else\n{b}\n#endif"
 
     chunks = [choose(wide_types, narrow_types), groups.strip(),
-              "#ifndef BISCUITS_REF10_COMPACT\nstatic volatile unsigned char optblocker_u8;\n#endif"]
+              "#ifndef BISCUIT_REF10_COMPACT\nstatic volatile unsigned char optblocker_u8;\n#endif"]
     for prototype in (True, False):
         chunks.append(choose(*(emit({k: v for k, v in branch.items() if k not in common},
                                     prototype) for branch in (wide, narrow))))
         chunks.append(emit(common, prototype))
     code = "\n\n".join(chunks)
-    if re.search(r"^#(?!ifdef BS_REF10_WIDE|ifndef BISCUITS_REF10_COMPACT|else|endif)",
+    if re.search(r"^#(?!ifdef BS_REF10_WIDE|ifndef BISCUIT_REF10_COMPACT|else|endif)",
                  code, re.M):
         raise ValueError("unexpected preprocessor directive")
     code = re.sub(r"\b\w+\b", lambda m: "bs_r10_" + m[0] if m[0] in names else m[0], code)
@@ -139,7 +139,7 @@ def render(tar):
  * SHA-256 {SHA256}
  * Portable C functions and tables. See SECURITY.md for adaptations. */
 {read("LICENSE").strip()}
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
 /* clang-format off */
 /* NOLINTBEGIN */
 #if defined(__GNUC__) || defined(__clang__)
@@ -155,7 +155,7 @@ def render(tar):
 #endif
 /* NOLINTEND */
 /* clang-format on */
-#endif /* BISCUITS_REF10 */
+#endif /* BISCUIT_REF10 */
 """
 
 

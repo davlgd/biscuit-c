@@ -1,4 +1,4 @@
-/* Conformance shim for biscuits.h.
+/* Conformance shim for biscuit.h.
  *
  * Speaks the protocol in README.md so tests/conformance/run.py can score this
  * implementation against the official specification samples. This is a test
@@ -14,8 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 
 /* Grows as the library does. Each name here is a promise the runner will
  * hold us to; adding one before it works turns a skip into a failure. */
@@ -425,7 +425,7 @@ int main(int argc, char **argv) {
       return 0;
     }
     if (strcmp(argv[i], "--version") == 0) {
-      (void)printf("biscuits.h %s\n", BS_VERSION_STRING);
+      (void)printf("biscuit.h %s\n", BS_VERSION_STRING);
       return 0;
     }
     if (strcmp(argv[i], "--token") == 0 && i + 1 < argc) {

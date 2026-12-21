@@ -6,8 +6,8 @@ independently compilable on purpose: they are sections of one translation
 unit, and every include lives in the prologue. Tests compile the *shipped*
 header, so what is tested is exactly what a user gets.
 
-  amalgamate.py --out biscuits.h    regenerate the header
-  amalgamate.py --check biscuits.h  fail if the header is stale (CI gate)
+  amalgamate.py --out biscuit.h    regenerate the header
+  amalgamate.py --check biscuit.h  fail if the header is stale (CI gate)
   amalgamate.py --list              print fragment paths (for make deps)
 """
 

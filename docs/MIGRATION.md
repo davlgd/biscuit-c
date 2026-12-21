@@ -1,6 +1,19 @@
 # Application API and migration
 
-Version 0.6.0 established the application API baseline. The [release issue](https://github.com/davlgd/biscuits.h/issues/12) records the exact candidate and review decisions. The project remains experimental. Earlier upgrade sections describe historical defaults. The maintainer will decide when to consider 1.0.
+Version 0.6.0 established the application API baseline. The [release issue](https://github.com/davlgd/biscuit-c/issues/12) records the exact candidate and review decisions. The project remains experimental. Earlier upgrade sections describe historical defaults. The maintainer will decide when to consider 1.0.
+
+## Upgrade from 0.10.0 to 0.11.0
+
+The GitHub repository is now `davlgd/biscuit-c`. Replace `biscuits.h` with
+`biscuit.h` and change every `BISCUITS_` option to `BISCUIT_`, including
+`BISCUIT_IMPLEMENTATION`, all provider options and compiler flags.
+Remove stale copies and rebuild every translation unit. Known old options
+produce a compilation error. The `BS_` constants and `bs_` functions keep
+their names. Older sections below use the spelling of their release.
+
+Use `bs_decision_allows` on a one-call decision. Diagnostic labels contain
+no request data. The storage shortfall refers to one reservation only.
+Keep pool counts separate from arena bytes and reserve headroom.
 
 ## Upgrade from 0.9.0 to 0.10.0
 

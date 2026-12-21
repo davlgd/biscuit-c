@@ -7,8 +7,8 @@
 
 #define BS_ASSERT(cond) assert(cond)
 
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 
 #include "bs_test.h"
 

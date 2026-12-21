@@ -19,8 +19,8 @@
 #include "lwip/sockets.h"
 
 #include "fixtures.h"
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 
 #ifdef NDEBUG
 #error "The qualification harness requires active ESP_ERROR_CHECK diagnostics"

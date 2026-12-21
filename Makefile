@@ -1,4 +1,4 @@
-# biscuits.h -- build, test and analysis driver.
+# biscuit.h -- build, test and analysis driver.
 #
 # Every target here is also a CI job. If it is not in this file, it does not
 # run anywhere, and if it fails locally it fails in CI. There is no second
@@ -89,7 +89,7 @@ BUILD := build
 # ---------------------------------------------------------------------------
 # Sources
 # ---------------------------------------------------------------------------
-HEADER      := biscuits.h
+HEADER      := biscuit.h
 SRC_PARTS   := $(shell $(PYTHON) tools/amalgamate.py --list 2>/dev/null)
 UNIT_SRCS   := $(wildcard tests/unit/*.c)
 UNIT_BINS   := $(patsubst tests/unit/%.c,$(BUILD)/unit_%,$(UNIT_SRCS))
@@ -141,11 +141,11 @@ test: unit conformance portable unbundled consumer
 # Compile the implementation and the consuming application independently.
 .PHONY: consumer
 consumer: $(HEADER) | $(BUILD)
-	@printf '%s\n' '#define BISCUITS_IMPLEMENTATION' '#include "biscuits.h"' > $(BUILD)/implementation.c
+	@printf '%s\n' '#define BISCUIT_IMPLEMENTATION' '#include "biscuit.h"' > $(BUILD)/implementation.c
 	@$(CC) $(CFLAGS_RELEASE) -c $(BUILD)/implementation.c -o $(BUILD)/implementation.o
 	@$(CC) $(CFLAGS_DEBUG) tests/build/consumer.c $(BUILD)/implementation.o -o $(BUILD)/consumer
 	@$(BUILD)/consumer
-	@set -e; for flag in BS_MAX_BLOCKS=0 BS_MAX_BLOCKS=64 BS_MAX_DEPTH=0 BISCUITS_WITH_P256; do \
+	@set -e; for flag in BS_MAX_BLOCKS=0 BS_MAX_BLOCKS=64 BS_MAX_DEPTH=0 BISCUIT_WITH_P256; do \
 	    if $(CC) $(CSTD) $(INCLUDE) -D$$flag -fsyntax-only tests/build/consumer.c >$(BUILD)/config.log 2>&1; then \
 	        echo "Unexpected configuration accepted: $$flag"; exit 1; \
 	    fi; \
@@ -201,7 +201,7 @@ conformance-v7: $(CONFORMANCE_SHIM) samples-v7
 
 
 # Optional bounded Ed25519 provider. Dependencies are resolved only here.
-SODIUM_FLAGS = -DBISCUITS_NO_BUNDLED_CRYPTO $(shell pkg-config --cflags libsodium)
+SODIUM_FLAGS = -DBISCUIT_NO_BUNDLED_CRYPTO $(shell pkg-config --cflags libsodium)
 SODIUM_LIBS = $(shell pkg-config --libs libsodium)
 SODIUM_CFLAGS ?= $(CFLAGS_RELEASE)
 
@@ -228,7 +228,7 @@ sodium: $(HEADER) samples-v7
 	done
 
 # Optional OpenSSL 3 provider. The library remains dependency-free by default.
-EC_FLAGS = -DBISCUITS_WITH_P384 $(shell pkg-config --cflags libcrypto)
+EC_FLAGS = -DBISCUIT_WITH_P384 $(shell pkg-config --cflags libcrypto)
 EC_LIBS = $(shell pkg-config --libs libcrypto)
 EC_SRC := $(SHIM_SRC) providers/openssl.c
 EC_CFLAGS ?= $(CFLAGS_RELEASE)
@@ -237,14 +237,14 @@ EC_CFLAGS ?= $(CFLAGS_RELEASE)
 provider: $(HEADER) samples-v7
 	@pkg-config --modversion libcrypto
 	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) -c providers/openssl.c -o $(BUILD)/crypto.o
-	@$(CC) $(filter-out $(WARN),$(EC_CFLAGS)) $(EC_FLAGS) -DBISCUITS_STATIC examples/authorize.c $(BUILD)/crypto.o $(EC_LIBS) -o $(BUILD)/static-provider
+	@$(CC) $(filter-out $(WARN),$(EC_CFLAGS)) $(EC_FLAGS) -DBISCUIT_STATIC examples/authorize.c $(BUILD)/crypto.o $(EC_LIBS) -o $(BUILD)/static-provider
 	@$(BUILD)/static-provider
 	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) $(EC_SRC) $(EC_LIBS) -o $(BUILD)/provider
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider --p384
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider --p384 --samples $(BUILD)/$(V7_PACKAGE)/samples
 
 provider-full: provider
-	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) -DBISCUITS_WITH_P256 $(EC_SRC) $(EC_LIBS) -o $(BUILD)/provider-full
+	@$(CC) $(EC_CFLAGS) $(EC_FLAGS) -DBISCUIT_WITH_P256 $(EC_SRC) $(EC_LIBS) -o $(BUILD)/provider-full
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full
 	@$(PYTHON) tests/conformance/run.py --shim $(BUILD)/provider-full --samples $(BUILD)/$(V7_PACKAGE)/samples
 
@@ -322,24 +322,24 @@ ZIG ?= zig
 WASMTIME ?= wasmtime
 example32: $(HEADER) | $(BUILD)
 	@$(CC) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_TWEETNACL" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUIT_TWEETNACL" "-DBISCUIT_REF10 -DBISCUIT_REF10_COMPACT"; do \
 	    $(CC) -m32 -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example32; \
 	    $(BUILD)/example32; \
 	done
-	@set -e; for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
-	    $(CC) -m32 -std=c99 -O2 -I. -DBISCUITS_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto32; \
+	@set -e; for compact in "" "-DBISCUIT_REF10_COMPACT"; do \
+	    $(CC) -m32 -std=c99 -O2 -I. -DBISCUIT_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto32; \
 	    $(BUILD)/crypto32; \
 	done
 
 example-wasm: $(HEADER) | $(BUILD)
 	@$(ZIG) version
 	@$(WASMTIME) --version
-	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUITS_TWEETNACL" "-DBISCUITS_REF10 -DBISCUITS_REF10_COMPACT"; do \
+	@set -e; for flags in "" "-DBS_TEST_SMALL" "-DBISCUIT_TWEETNACL" "-DBISCUIT_REF10 -DBISCUIT_REF10_COMPACT"; do \
 	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBS_TEST_REPORT -DBS_REQUIRE_32 $$flags examples/authorize.c -o $(BUILD)/example.wasm; \
 	    $(WASMTIME) --dir $(SAMPLES) $(BUILD)/example.wasm; \
 	done
-	@set -e; for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
-	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBISCUITS_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto.wasm; \
+	@set -e; for compact in "" "-DBISCUIT_REF10_COMPACT"; do \
+	    $(ZIG) cc -target wasm32-wasi -std=c99 -O2 -I. -DBISCUIT_REF10 $$compact tests/unit/test_crypto.c -o $(BUILD)/crypto.wasm; \
 	    $(WASMTIME) $(BUILD)/crypto.wasm; \
 	done
 
@@ -490,12 +490,12 @@ cppcheck: $(HEADER)
 # seam compiles, not to be analysed.
 # Pin the legacy profile for the broad pass, then check every ref10 build
 # explicitly. Otherwise the automatic configuration limit skips profiles.
-	@cppcheck $(CPPCHECK_FLAGS) -DBISCUITS_TWEETNACL -UBISCUITS_REF10 -UBISCUITS_REF10_COMPACT \
-	    -UBISCUITS_REF10_25 -UBISCUITS_REF10_51 -i tests/build $(INCLUDE) src tests
+	@cppcheck $(CPPCHECK_FLAGS) -DBISCUIT_TWEETNACL -UBISCUIT_REF10 -UBISCUIT_REF10_COMPACT \
+	    -UBISCUIT_REF10_25 -UBISCUIT_REF10_51 -i tests/build $(INCLUDE) src tests
 	@set -e; for width in 25 51; do \
-	    for compact in "" "-DBISCUITS_REF10_COMPACT"; do \
-	        cppcheck $(CPPCHECK_FLAGS) $(INCLUDE) -DBISCUITS_IMPLEMENTATION \
-	            -DBISCUITS_REF10 -DBISCUITS_REF10_$$width -D__SIZEOF_INT128__=16 \
+	    for compact in "" "-DBISCUIT_REF10_COMPACT"; do \
+	        cppcheck $(CPPCHECK_FLAGS) $(INCLUDE) -DBISCUIT_IMPLEMENTATION \
+	            -DBISCUIT_REF10 -DBISCUIT_REF10_$$width -D__SIZEOF_INT128__=16 \
 	            $$compact tests/build/consumer.c; \
 	    done; \
 	done

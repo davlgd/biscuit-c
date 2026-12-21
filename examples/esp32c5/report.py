@@ -2,11 +2,14 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import statistics
 import zlib
 
 from build import EXPECTED, HERE, OUT, PROFILES, ROOT, digest
 
+VERSION, = re.findall(r'^#define BS_VERSION_STRING "([0-9]+[.][0-9]+[.][0-9]+)"$',
+                      (ROOT / "biscuit.h").read_text(), re.MULTILINE)
 ORDER = ((0, 0), (0, 1), (1, 1), (1, 0), (2, 0), (2, 1))
 PHASE = ("offline", "station", "loopback")
 FIELDS = ("before", "reserved", "minimum", "largest", "after", "peak",
@@ -19,7 +22,7 @@ def manifests():
         project = OUT / profile
         info = json.loads((project / "manifest.json").read_text())
         paths = {
-            "header": ROOT / "biscuits.h",
+            "header": ROOT / "biscuit.h",
             "source": HERE / "probe.c",
             "fixtures": project / "main/fixtures.h",
             "config": project / "sdkconfig",
@@ -32,7 +35,7 @@ def manifests():
                 info["bytes"] != paths["image"].stat().st_size or
                 any(info[key] != digest(path) for key, path in paths.items()) or
                 bytes.fromhex(info["elf"]) not in paths["image"].read_bytes() or
-                digest(project / "main/biscuits.h") != info["header"] or
+                digest(project / "main/biscuit.h") != info["header"] or
                 digest(project / "main/probe.c") != info["source"]):
             raise ValueError(f"{profile}: stale build or mismatched manifest")
         result[profile] = info
@@ -80,7 +83,7 @@ def decode_case(line, expected):
 
 
 def decode(lines, info):
-    expected = f"BS09 BEGIN {info['profile']} 0.10.0 {info['elf']}"
+    expected = f"BS09 BEGIN {info['profile']} {VERSION} {info['elf']}"
     started = False
     done = False
     cases = []

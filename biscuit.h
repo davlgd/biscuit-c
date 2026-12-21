@@ -1,5 +1,5 @@
 /*
- * biscuits.h -- Biscuit authorization tokens in a single C99 header.
+ * biscuit.h -- Biscuit authorization tokens in a single C99 header.
  *
  * Copyright 2026 davlgd
  * Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -14,8 +14,8 @@
  * ---------------------------------------------------------------------------
  * Drop this file in your project. In exactly one translation unit:
  *
- *     #define BISCUITS_IMPLEMENTATION
- *     #include "biscuits.h"
+ *     #define BISCUIT_IMPLEMENTATION
+ *     #include "biscuit.h"
  *
  * Everywhere else, include it plain.
  *
@@ -35,8 +35,17 @@
  * Experimental. Read SECURITY.md before integrating this header.
  */
 
-#ifndef BISCUITS_H_INCLUDED
-#define BISCUITS_H_INCLUDED
+#if defined(BISCUITS_IMPLEMENTATION) || defined(BISCUITS_STATIC) ||            \
+    defined(BISCUITS_TWEETNACL) || defined(BISCUITS_NO_BUNDLED_CRYPTO) ||      \
+    defined(BISCUITS_REF10) || defined(BISCUITS_REF10_COMPACT) ||              \
+    defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||                \
+    defined(BISCUITS_WITH_P256) || defined(BISCUITS_WITH_P384) ||              \
+    defined(BISCUITS_H_INCLUDED)
+#error "obsolete BISCUITS_ option: migrate every unit to BISCUIT_ and biscuit.h"
+#endif
+
+#ifndef BISCUIT_H_INCLUDED
+#define BISCUIT_H_INCLUDED
 
 #include <stddef.h>
 #include <stdint.h>
@@ -57,11 +66,11 @@ extern "C" {
  * unit and in every consumer, or the ABI will not match.
  * ------------------------------------------------------------------------ */
 
-/* Linkage of the public API. Define BISCUITS_STATIC to confine the library to
+/* Linkage of the public API. Define BISCUIT_STATIC to confine the library to
  * a single translation unit, which lets the compiler inline and drop unused
  * entry points -- worth several kilobytes on an -Os build. */
 #ifndef BS_API
-#ifdef BISCUITS_STATIC
+#ifdef BISCUIT_STATIC
 #define BS_API static
 #else
 #define BS_API extern
@@ -130,7 +139,7 @@ extern "C" {
 /* Bundled cryptography.
  *
  * By default the library carries its own Ed25519 verifier, so the header is
- * self-contained. Define BISCUITS_NO_BUNDLED_CRYPTO to omit it and supply
+ * self-contained. Define BISCUIT_NO_BUNDLED_CRYPTO to omit it and supply
  * your own instead -- worth doing when the process already links libsodium,
  * mbedTLS, BearSSL or a platform keystore, since a second copy of the same
  * curve arithmetic costs space and doubles the code a reviewer must trust.
@@ -157,7 +166,7 @@ extern "C" {
  * Takes a 32-byte Ed25519 seed and writes the RFC 8032 public key derived
  * from it. This is how an unsealed token's proof is checked against the last
  * block's next key, which is what proves the chain was not truncated. */
-#ifndef BISCUITS_NO_BUNDLED_CRYPTO
+#ifndef BISCUIT_NO_BUNDLED_CRYPTO
 #define BS_BUNDLED_CRYPTO 1
 /* Test the actual C types. Preprocessor expressions would promote both
  * operands to intmax_t. A negative bound also works in C99. */
@@ -166,45 +175,45 @@ typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
 #endif
 
 /* Select the arithmetic once at build time. There is no runtime fallback. */
-#if defined(BISCUITS_TWEETNACL) &&                                             \
-    (defined(BISCUITS_NO_BUNDLED_CRYPTO) || defined(BISCUITS_REF10) ||         \
-     defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||               \
-     defined(BISCUITS_REF10_COMPACT))
-#error "BISCUITS_TWEETNACL conflicts with external or ref10 options"
+#if defined(BISCUIT_TWEETNACL) &&                                              \
+    (defined(BISCUIT_NO_BUNDLED_CRYPTO) || defined(BISCUIT_REF10) ||           \
+     defined(BISCUIT_REF10_25) || defined(BISCUIT_REF10_51) ||                 \
+     defined(BISCUIT_REF10_COMPACT))
+#error "BISCUIT_TWEETNACL conflicts with external or ref10 options"
 #endif
-#if defined(BS_BUNDLED_CRYPTO) && !defined(BISCUITS_TWEETNACL) &&              \
-    !defined(BISCUITS_REF10)
-#define BISCUITS_REF10 1
+#if defined(BS_BUNDLED_CRYPTO) && !defined(BISCUIT_TWEETNACL) &&               \
+    !defined(BISCUIT_REF10)
+#define BISCUIT_REF10 1
 #endif
 #if defined(BS_REF10_WIDE) || defined(BS_REF10_FULL)
 #error "BS_REF10_WIDE and BS_REF10_FULL are internal"
 #endif
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
 #ifndef BS_BUNDLED_CRYPTO
-#error "BISCUITS_REF10 requires bundled cryptography"
+#error "BISCUIT_REF10 requires bundled cryptography"
 #endif
-#if defined(BISCUITS_REF10_25) && defined(BISCUITS_REF10_51)
+#if defined(BISCUIT_REF10_25) && defined(BISCUIT_REF10_51)
 #error "Select at most one ref10 limb width"
 #endif
 #include <limits.h>
 #if UINT_MAX != UINT32_MAX || INT_MIN != INT32_MIN
 #error "ref10 requires a 32-bit two's complement int"
 #endif
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 #define BS_REF10_FULL 1
 #endif
 #if defined(__SIZEOF_INT128__) && __SIZEOF_INT128__ == 16
-#if defined(BISCUITS_REF10_51) ||                                              \
-    (!defined(BISCUITS_REF10_25) && defined(UINTPTR_MAX) &&                    \
+#if defined(BISCUIT_REF10_51) ||                                               \
+    (!defined(BISCUIT_REF10_25) && defined(UINTPTR_MAX) &&                     \
      UINTPTR_MAX > UINT32_MAX)
 #define BS_REF10_WIDE 1
 #endif
-#elif defined(BISCUITS_REF10_51)
-#error "BISCUITS_REF10_51 requires a 128-bit unsigned integer type"
+#elif defined(BISCUIT_REF10_51)
+#error "BISCUIT_REF10_51 requires a 128-bit unsigned integer type"
 #endif
-#elif defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||              \
-    defined(BISCUITS_REF10_COMPACT)
-#error "Select BISCUITS_REF10 before configuring ref10"
+#elif defined(BISCUIT_REF10_25) || defined(BISCUIT_REF10_51) ||                \
+    defined(BISCUIT_REF10_COMPACT)
+#error "Select BISCUIT_REF10 before configuring ref10"
 #endif
 
 /* ---------------------------------------------------------------------------
@@ -226,8 +235,8 @@ typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
 
 /* P-256 interoperability requires both a build opt-in and application policy.
  */
-#if defined(BISCUITS_WITH_P256) && !defined(BISCUITS_WITH_P384)
-#error "BISCUITS_WITH_P256 requires BISCUITS_WITH_P384"
+#if defined(BISCUIT_WITH_P256) && !defined(BISCUIT_WITH_P384)
+#error "BISCUIT_WITH_P256 requires BISCUIT_WITH_P384"
 #endif
 
 /* The most pieces any signature payload is built from: a version-1 block
@@ -244,9 +253,9 @@ typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 10
+#define BS_VERSION_MINOR 11
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.10.0"
+#define BS_VERSION_STRING "0.11.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -584,7 +593,7 @@ BS_API BS_MUST_USE bs_status bs_block_print(bs_writer *w, bs_arena *a,
 /* ---------------------------------------------------------------------------
  * Verification
  *
- * With BISCUITS_NO_BUNDLED_CRYPTO you supply the two primitives below; see
+ * With BISCUIT_NO_BUNDLED_CRYPTO you supply the two primitives below; see
  * the note in the configuration section for why they take the message in
  * pieces rather than as one buffer.
  * ------------------------------------------------------------------------ */
@@ -596,7 +605,7 @@ bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]);
 #endif
 
 /* Compile the optional provider separately with the same configuration. */
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
 bs_status bs_ec_verify_parts(bs_public_key key, bs_span signature,
                              const bs_span *parts, size_t count);
 bs_status bs_ec_verify_proof(bs_public_key key, bs_span proof);
@@ -1183,6 +1192,14 @@ typedef struct bs_diagnostics {
   int has_block;
 } bs_diagnostics;
 
+/* Check both fields. The zero initializer and every error refuse access. */
+BS_API BS_MUST_USE int bs_decision_allows(bs_decision decision);
+/* The first unmet reservation only, in bytes for arena or slots for pools.
+ * Zero means no measured shortfall. No arena pointers are retained. */
+BS_API BS_MUST_USE size_t bs_pressure_shortfall(bs_pressure pressure);
+BS_API BS_MUST_USE const char *bs_strstage(bs_stage value);
+BS_API BS_MUST_USE const char *bs_strresource(bs_resource value);
+
 /* Optional diagnostics are overwritten on every call. Keep the output
  * separate from all request data, the arena and callbacks. */
 BS_API BS_MUST_USE bs_decision
@@ -1200,7 +1217,7 @@ BS_API BS_MUST_USE bs_decision bs_verify_and_authorize(const bs_request *r,
  * 30_impl_open.inc
  * ======================================================================== */
 
-#ifdef BISCUITS_IMPLEMENTATION
+#ifdef BISCUIT_IMPLEMENTATION
 
 /* The entire libc surface of this library. Invariant 5.
  *
@@ -1632,13 +1649,13 @@ typedef bs_na_i64 bs_na_gf[16];
 static const bs_na_gf
   bs_na_gf0,
   bs_na_gf1 = {1},
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
   bs_na_D = {0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203},
 #endif
   bs_na_D2 = {0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406},
   bs_na_X = {0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169},
   bs_na_Y = {0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666};
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static const bs_na_gf bs_na_I = {0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83};
 #endif
 #endif
@@ -1726,7 +1743,7 @@ static void bs_na_pack25519(bs_na_u8 *o,const bs_na_gf n)
   }
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static int bs_na_neq25519(const bs_na_gf a, const bs_na_gf b)
 {
   bs_na_u8 c[32],d[32];
@@ -1743,7 +1760,7 @@ static bs_na_u8 bs_na_par25519(const bs_na_gf a)
   return d[0]&1;
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static void bs_na_unpack25519(bs_na_gf o, const bs_na_u8 *n)
 {
   int i;
@@ -1792,7 +1809,7 @@ static void bs_na_inv25519(bs_na_gf o,const bs_na_gf i)
   BS_NA_FOR(a,16) o[a]=c[a];
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static void bs_na_pow2523(bs_na_gf o,const bs_na_gf i)
 {
   bs_na_gf c;
@@ -1955,7 +1972,7 @@ static void bs_na_scalarbase(bs_na_gf p[4],const bs_na_u8 *s)
 }
 #endif
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static const bs_na_u64 bs_na_L[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10};
 
 static void bs_na_modL(bs_na_u8 *r,bs_na_i64 x[64])
@@ -2067,7 +2084,7 @@ static int bs_na_unpackneg(bs_na_gf r[4],const bs_na_u8 p[32])
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
 /* clang-format off */
 /* NOLINTBEGIN */
 #if defined(__GNUC__) || defined(__clang__)
@@ -2133,7 +2150,7 @@ typedef struct {
     bs_r10_fe25519 T2d;
 } bs_r10_ge25519_cached;
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static volatile unsigned char bs_r10_optblocker_u8;
 #endif
 
@@ -2153,7 +2170,7 @@ bs_r10_fe25519_sub(bs_r10_fe25519 h, const bs_r10_fe25519 f, const bs_r10_fe2551
 static inline void
 bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b);
 #endif
@@ -2200,7 +2217,7 @@ bs_r10_fe25519_sub(bs_r10_fe25519 h, const bs_r10_fe25519 f, const bs_r10_fe2551
 static inline void
 bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b);
 #endif
@@ -2266,7 +2283,7 @@ bs_r10_ge25519_p2_0(bs_r10_ge25519_p2 *h);
 static void
 bs_r10_ge25519_p2_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p2 *p);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_0(bs_r10_ge25519_p3 *h);
 #endif
@@ -2277,7 +2294,7 @@ bs_r10_ge25519_p3_to_cached(bs_r10_ge25519_cached *r, const bs_r10_ge25519_p3 *p
 static void
 bs_r10_ge25519_p3_to_p2(bs_r10_ge25519_p2 *r, const bs_r10_ge25519_p3 *p);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_tobytes(unsigned char *s, const bs_r10_ge25519_p3 *h);
 #endif
@@ -2285,32 +2302,32 @@ bs_r10_ge25519_p3_tobytes(unsigned char *s, const bs_r10_ge25519_p3 *h);
 static void
 bs_r10_ge25519_p3_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p3 *p);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_precomp_0(bs_r10_ge25519_precomp *h);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_equal(signed char b, signed char c);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_negative(signed char b);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp *u, unsigned char b);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp precomp[8], const signed char b);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8_base(bs_r10_ge25519_precomp *t, const int pos, const signed char b);
 #endif
@@ -2325,7 +2342,7 @@ static void
 bs_r10_ge25519_double_scalarmult_vartime(bs_r10_ge25519_p2 *r, const unsigned char *a,
                                   const bs_r10_ge25519_p3 *bs_r10_A, const unsigned char *b);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_scalarmult_base(bs_r10_ge25519_p3 *h, const unsigned char *a);
 #endif
@@ -2426,7 +2443,7 @@ bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f)
     bs_r10_fe25519_sub(h, zero, f);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b)
 {
@@ -2936,7 +2953,7 @@ bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f)
     h[9] = h9;
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b)
 {
@@ -4086,7 +4103,7 @@ bs_r10_ge25519_p2_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p2 *p)
     bs_r10_fe25519_sub(r->bs_r10_T, r->bs_r10_T, r->bs_r10_Z);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_0(bs_r10_ge25519_p3 *h)
 {
@@ -4114,7 +4131,7 @@ bs_r10_ge25519_p3_to_p2(bs_r10_ge25519_p2 *r, const bs_r10_ge25519_p3 *p)
     bs_r10_fe25519_copy(r->bs_r10_Z, p->bs_r10_Z);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_tobytes(unsigned char *s, const bs_r10_ge25519_p3 *h)
 {
@@ -4138,7 +4155,7 @@ bs_r10_ge25519_p3_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p3 *p)
     bs_r10_ge25519_p2_dbl(r, &q);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_precomp_0(bs_r10_ge25519_precomp *h)
 {
@@ -4148,7 +4165,7 @@ bs_r10_ge25519_precomp_0(bs_r10_ge25519_precomp *h)
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_equal(signed char b, signed char c)
 {
@@ -4160,7 +4177,7 @@ bs_r10_equal(signed char b, signed char c)
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_negative(signed char b)
 {
@@ -4169,7 +4186,7 @@ bs_r10_negative(signed char b)
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp *u, unsigned char b)
 {
@@ -4179,7 +4196,7 @@ bs_r10_ge25519_cmov(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp *u, 
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp precomp[8], const signed char b)
 {
@@ -4203,7 +4220,7 @@ bs_r10_ge25519_cmov8(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp pre
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8_base(bs_r10_ge25519_precomp *t, const int pos, const signed char b)
 {
@@ -7100,7 +7117,7 @@ bs_r10_ge25519_double_scalarmult_vartime(bs_r10_ge25519_p2 *r, const unsigned ch
     }
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_scalarmult_base(bs_r10_ge25519_p3 *h, const unsigned char *a)
 {
@@ -7609,7 +7626,7 @@ bs_r10_fe25519_iszero(const bs_r10_fe25519 f)
 #endif
 /* NOLINTEND */
 /* clang-format on */
-#endif /* BISCUITS_REF10 */
+#endif /* BISCUIT_REF10 */
 
 /* ===========================================================================
  * 46_verify.inc
@@ -7718,7 +7735,7 @@ static void bs_sha512_final(bs_sha512 *h, uint8_t out[BS_SHA512_DIGEST]) {
   }
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 /* Is the signature's S half a canonically reduced scalar, that is S < L?
  *
  * It has to be checked, and this cost the project a real defect. L*B is the
@@ -7805,7 +7822,7 @@ static int bs_point_is_small_order(bs_na_gf *q) {
 static bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
                                          const bs_span *parts,
                                          size_t part_count) {
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
   bs_r10_ge25519_p3 a;
   bs_r10_ge25519_p2 point;
 #else
@@ -7831,7 +7848,7 @@ static bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
     }
     total += parts[i].n;
   }
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
   /* The strict checks follow libsodium 1.0.22's detached verifier.
    * In particular, require a canonical public key and reject small-order R. */
   if (!bs_r10_sc25519_is_canonical(s.p) ||
@@ -7855,7 +7872,7 @@ static bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
     bs_sha512_update(&sha, parts[i]);
   }
   bs_sha512_final(&sha, h);
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
   bs_r10_sc25519_reduce(h);
   bs_r10_ge25519_double_scalarmult_vartime(&point, h, &a, s.p);
   bs_r10_ge25519_tobytes(t, &point);
@@ -8059,7 +8076,7 @@ static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
     if ((allowed & BS_ALLOW_P256) == 0U) {
       return BS_ERR_DISABLED;
     }
-#ifdef BISCUITS_WITH_P256
+#ifdef BISCUIT_WITH_P256
     return BS_OK;
 #else
     return BS_ERR_UNSUPPORTED;
@@ -8068,7 +8085,7 @@ static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
     if ((allowed & BS_ALLOW_P384) == 0U) {
       return BS_ERR_DISABLED;
     }
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
     return BS_OK;
 #else
     return BS_ERR_UNSUPPORTED;
@@ -8098,7 +8115,7 @@ static bs_status bs_verify_parts(bs_public_key key, bs_span sig,
   if (key.alg == BS_ALG_ED25519) {
     return bs_ed25519_verify_parts(key.key, sig, parts, count);
   }
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
   if (bs_algorithm_status(key.alg, BS_KNOWN_ALGORITHMS) == BS_OK) {
     return bs_ec_verify_parts(key, sig, parts, count);
   }
@@ -8181,7 +8198,7 @@ static bs_status bs_verify_chain(const bs_token *t, bs_public_key root_key) {
    * the token was not truncated: lopping off the final block would leave a
    * proof that belongs to a key no longer in the chain. */
   if (current.alg != BS_ALG_ED25519) {
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
     return bs_ec_verify_proof(current, t->proof);
 #else
     return BS_ERR_UNSUPPORTED;
@@ -17269,6 +17286,78 @@ BS_API bs_status bs_failed_check_print(bs_writer *wr, bs_arena *a,
  * 150_request.inc
  * ======================================================================== */
 
+BS_API int bs_decision_allows(bs_decision decision) {
+  return decision.status == BS_OK && decision.kind == BS_DECISION_ALLOW;
+}
+
+BS_API size_t bs_pressure_shortfall(bs_pressure pressure) {
+  if (pressure.resource == BS_RESOURCE_NONE ||
+      pressure.required <= pressure.capacity) {
+    return 0U;
+  }
+  return pressure.required - pressure.capacity;
+}
+
+BS_API const char *bs_strstage(bs_stage value) {
+  switch (value) {
+  case BS_STAGE_INPUT:
+    return "input";
+  case BS_STAGE_PARSE:
+    return "parse";
+  case BS_STAGE_VERIFY:
+    return "verify";
+  case BS_STAGE_REVOCATION:
+    return "revocation";
+  case BS_STAGE_TABLES:
+    return "tables";
+  case BS_STAGE_POOLS:
+    return "pools";
+  case BS_STAGE_FACTS:
+    return "facts";
+  case BS_STAGE_LOGIC:
+    return "logic";
+  case BS_STAGE_CONTEXT:
+    return "context";
+  case BS_STAGE_POLICY:
+    return "policy";
+  case BS_STAGE_EVALUATE:
+    return "evaluate";
+  case BS_STAGE_COMPLETE:
+    return "complete";
+  }
+  return "unknown";
+}
+
+BS_API const char *bs_strresource(bs_resource value) {
+  switch (value) {
+  case BS_RESOURCE_NONE:
+    return "none";
+  case BS_RESOURCE_ARENA:
+    return "arena";
+  case BS_RESOURCE_TERMS:
+    return "terms";
+  case BS_RESOURCE_OPS:
+    return "ops";
+  case BS_RESOURCE_EXPRS:
+    return "exprs";
+  case BS_RESOURCE_PREDS:
+    return "preds";
+  case BS_RESOURCE_PARAMS:
+    return "params";
+  case BS_RESOURCE_FACTS:
+    return "facts";
+  case BS_RESOURCE_RULES:
+    return "rules";
+  case BS_RESOURCE_CHECKS:
+    return "checks";
+  case BS_RESOURCE_POLICIES:
+    return "policies";
+  case BS_RESOURCE_SYMBOLS:
+    return "symbols";
+  }
+  return "unknown";
+}
+
 /* One request owns its entire arena. No view escapes this call. */
 BS_API bs_request bs_request_default(void) {
   bs_request r = {0};
@@ -17309,7 +17398,7 @@ static bs_status bs_request_externs(const bs_request *r, bs_world *w,
 }
 
 static int bs_record_size(size_t n) {
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
   return n >= 8U && n <= BS_EC_MAX_DER;
 #else
   return n == BS_ED25519_SIG_LEN;
@@ -17486,7 +17575,7 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
         return BS_OK;
       }
     }
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
     {
       bs_public_key signer = i == 0U ? r->root : token.blocks[i - 1U].next_key;
       if (signer.alg != BS_ALG_ED25519) {
@@ -17623,10 +17712,10 @@ BS_API bs_decision bs_verify_and_authorize(const bs_request *r, void *storage,
  * 99_epilogue.inc
  * ======================================================================== */
 
-#endif /* BISCUITS_IMPLEMENTATION */
+#endif /* BISCUIT_IMPLEMENTATION */
 
 #ifdef __cplusplus
 } /* extern "C" */
 #endif
 
-#endif /* BISCUITS_H_INCLUDED */
+#endif /* BISCUIT_H_INCLUDED */

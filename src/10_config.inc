@@ -6,11 +6,11 @@
  * unit and in every consumer, or the ABI will not match.
  * ------------------------------------------------------------------------ */
 
-/* Linkage of the public API. Define BISCUITS_STATIC to confine the library to
+/* Linkage of the public API. Define BISCUIT_STATIC to confine the library to
  * a single translation unit, which lets the compiler inline and drop unused
  * entry points -- worth several kilobytes on an -Os build. */
 #ifndef BS_API
-#ifdef BISCUITS_STATIC
+#ifdef BISCUIT_STATIC
 #define BS_API static
 #else
 #define BS_API extern
@@ -79,7 +79,7 @@
 /* Bundled cryptography.
  *
  * By default the library carries its own Ed25519 verifier, so the header is
- * self-contained. Define BISCUITS_NO_BUNDLED_CRYPTO to omit it and supply
+ * self-contained. Define BISCUIT_NO_BUNDLED_CRYPTO to omit it and supply
  * your own instead -- worth doing when the process already links libsodium,
  * mbedTLS, BearSSL or a platform keystore, since a second copy of the same
  * curve arithmetic costs space and doubles the code a reviewer must trust.
@@ -106,7 +106,7 @@
  * Takes a 32-byte Ed25519 seed and writes the RFC 8032 public key derived
  * from it. This is how an unsealed token's proof is checked against the last
  * block's next key, which is what proves the chain was not truncated. */
-#ifndef BISCUITS_NO_BUNDLED_CRYPTO
+#ifndef BISCUIT_NO_BUNDLED_CRYPTO
 #define BS_BUNDLED_CRYPTO 1
 /* Test the actual C types. Preprocessor expressions would promote both
  * operands to intmax_t. A negative bound also works in C99. */
@@ -115,45 +115,45 @@ typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
 #endif
 
 /* Select the arithmetic once at build time. There is no runtime fallback. */
-#if defined(BISCUITS_TWEETNACL) &&                                             \
-    (defined(BISCUITS_NO_BUNDLED_CRYPTO) || defined(BISCUITS_REF10) ||         \
-     defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||               \
-     defined(BISCUITS_REF10_COMPACT))
-#error "BISCUITS_TWEETNACL conflicts with external or ref10 options"
+#if defined(BISCUIT_TWEETNACL) &&                                              \
+    (defined(BISCUIT_NO_BUNDLED_CRYPTO) || defined(BISCUIT_REF10) ||           \
+     defined(BISCUIT_REF10_25) || defined(BISCUIT_REF10_51) ||                 \
+     defined(BISCUIT_REF10_COMPACT))
+#error "BISCUIT_TWEETNACL conflicts with external or ref10 options"
 #endif
-#if defined(BS_BUNDLED_CRYPTO) && !defined(BISCUITS_TWEETNACL) &&              \
-    !defined(BISCUITS_REF10)
-#define BISCUITS_REF10 1
+#if defined(BS_BUNDLED_CRYPTO) && !defined(BISCUIT_TWEETNACL) &&               \
+    !defined(BISCUIT_REF10)
+#define BISCUIT_REF10 1
 #endif
 #if defined(BS_REF10_WIDE) || defined(BS_REF10_FULL)
 #error "BS_REF10_WIDE and BS_REF10_FULL are internal"
 #endif
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
 #ifndef BS_BUNDLED_CRYPTO
-#error "BISCUITS_REF10 requires bundled cryptography"
+#error "BISCUIT_REF10 requires bundled cryptography"
 #endif
-#if defined(BISCUITS_REF10_25) && defined(BISCUITS_REF10_51)
+#if defined(BISCUIT_REF10_25) && defined(BISCUIT_REF10_51)
 #error "Select at most one ref10 limb width"
 #endif
 #include <limits.h>
 #if UINT_MAX != UINT32_MAX || INT_MIN != INT32_MIN
 #error "ref10 requires a 32-bit two's complement int"
 #endif
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 #define BS_REF10_FULL 1
 #endif
 #if defined(__SIZEOF_INT128__) && __SIZEOF_INT128__ == 16
-#if defined(BISCUITS_REF10_51) ||                                              \
-    (!defined(BISCUITS_REF10_25) && defined(UINTPTR_MAX) &&                    \
+#if defined(BISCUIT_REF10_51) ||                                               \
+    (!defined(BISCUIT_REF10_25) && defined(UINTPTR_MAX) &&                     \
      UINTPTR_MAX > UINT32_MAX)
 #define BS_REF10_WIDE 1
 #endif
-#elif defined(BISCUITS_REF10_51)
-#error "BISCUITS_REF10_51 requires a 128-bit unsigned integer type"
+#elif defined(BISCUIT_REF10_51)
+#error "BISCUIT_REF10_51 requires a 128-bit unsigned integer type"
 #endif
-#elif defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||              \
-    defined(BISCUITS_REF10_COMPACT)
-#error "Select BISCUITS_REF10 before configuring ref10"
+#elif defined(BISCUIT_REF10_25) || defined(BISCUIT_REF10_51) ||                \
+    defined(BISCUIT_REF10_COMPACT)
+#error "Select BISCUIT_REF10 before configuring ref10"
 #endif
 
 /* ---------------------------------------------------------------------------
@@ -175,8 +175,8 @@ typedef char bs_require_arithmetic_i64_shift[((int64_t)-1 >> 1) == -1 ? 1 : -1];
 
 /* P-256 interoperability requires both a build opt-in and application policy.
  */
-#if defined(BISCUITS_WITH_P256) && !defined(BISCUITS_WITH_P384)
-#error "BISCUITS_WITH_P256 requires BISCUITS_WITH_P384"
+#if defined(BISCUIT_WITH_P256) && !defined(BISCUIT_WITH_P384)
+#error "BISCUIT_WITH_P256 requires BISCUIT_WITH_P384"
 #endif
 
 /* The most pieces any signature payload is built from: a version-1 block

@@ -9,7 +9,7 @@
 #ifndef PB_BUILD_H_INCLUDED
 #define PB_BUILD_H_INCLUDED
 
-/* Include after biscuits.h: this header uses bs_span and the BS_PB_* wire
+/* Include after biscuit.h: this header uses bs_span and the BS_PB_* wire
  * constants. The standard headers below are pulled in so an editor can make
  * sense of the file on its own. */
 #include <stddef.h>

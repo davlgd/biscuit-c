@@ -19,7 +19,7 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
 /* clang-format off */
 /* NOLINTBEGIN */
 #if defined(__GNUC__) || defined(__clang__)
@@ -85,7 +85,7 @@ typedef struct {
     bs_r10_fe25519 T2d;
 } bs_r10_ge25519_cached;
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static volatile unsigned char bs_r10_optblocker_u8;
 #endif
 
@@ -105,7 +105,7 @@ bs_r10_fe25519_sub(bs_r10_fe25519 h, const bs_r10_fe25519 f, const bs_r10_fe2551
 static inline void
 bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b);
 #endif
@@ -152,7 +152,7 @@ bs_r10_fe25519_sub(bs_r10_fe25519 h, const bs_r10_fe25519 f, const bs_r10_fe2551
 static inline void
 bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b);
 #endif
@@ -218,7 +218,7 @@ bs_r10_ge25519_p2_0(bs_r10_ge25519_p2 *h);
 static void
 bs_r10_ge25519_p2_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p2 *p);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_0(bs_r10_ge25519_p3 *h);
 #endif
@@ -229,7 +229,7 @@ bs_r10_ge25519_p3_to_cached(bs_r10_ge25519_cached *r, const bs_r10_ge25519_p3 *p
 static void
 bs_r10_ge25519_p3_to_p2(bs_r10_ge25519_p2 *r, const bs_r10_ge25519_p3 *p);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_tobytes(unsigned char *s, const bs_r10_ge25519_p3 *h);
 #endif
@@ -237,32 +237,32 @@ bs_r10_ge25519_p3_tobytes(unsigned char *s, const bs_r10_ge25519_p3 *h);
 static void
 bs_r10_ge25519_p3_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p3 *p);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_precomp_0(bs_r10_ge25519_precomp *h);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_equal(signed char b, signed char c);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_negative(signed char b);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp *u, unsigned char b);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp precomp[8], const signed char b);
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8_base(bs_r10_ge25519_precomp *t, const int pos, const signed char b);
 #endif
@@ -277,7 +277,7 @@ static void
 bs_r10_ge25519_double_scalarmult_vartime(bs_r10_ge25519_p2 *r, const unsigned char *a,
                                   const bs_r10_ge25519_p3 *bs_r10_A, const unsigned char *b);
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_scalarmult_base(bs_r10_ge25519_p3 *h, const unsigned char *a);
 #endif
@@ -378,7 +378,7 @@ bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f)
     bs_r10_fe25519_sub(h, zero, f);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b)
 {
@@ -888,7 +888,7 @@ bs_r10_fe25519_neg(bs_r10_fe25519 h, const bs_r10_fe25519 f)
     h[9] = h9;
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_fe25519_cmov(bs_r10_fe25519 f, const bs_r10_fe25519 g, unsigned int b)
 {
@@ -2038,7 +2038,7 @@ bs_r10_ge25519_p2_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p2 *p)
     bs_r10_fe25519_sub(r->bs_r10_T, r->bs_r10_T, r->bs_r10_Z);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_0(bs_r10_ge25519_p3 *h)
 {
@@ -2066,7 +2066,7 @@ bs_r10_ge25519_p3_to_p2(bs_r10_ge25519_p2 *r, const bs_r10_ge25519_p3 *p)
     bs_r10_fe25519_copy(r->bs_r10_Z, p->bs_r10_Z);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_p3_tobytes(unsigned char *s, const bs_r10_ge25519_p3 *h)
 {
@@ -2090,7 +2090,7 @@ bs_r10_ge25519_p3_dbl(bs_r10_ge25519_p1p1 *r, const bs_r10_ge25519_p3 *p)
     bs_r10_ge25519_p2_dbl(r, &q);
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_precomp_0(bs_r10_ge25519_precomp *h)
 {
@@ -2100,7 +2100,7 @@ bs_r10_ge25519_precomp_0(bs_r10_ge25519_precomp *h)
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_equal(signed char b, signed char c)
 {
@@ -2112,7 +2112,7 @@ bs_r10_equal(signed char b, signed char c)
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static unsigned char
 bs_r10_negative(signed char b)
 {
@@ -2121,7 +2121,7 @@ bs_r10_negative(signed char b)
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp *u, unsigned char b)
 {
@@ -2131,7 +2131,7 @@ bs_r10_ge25519_cmov(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp *u, 
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp precomp[8], const signed char b)
 {
@@ -2155,7 +2155,7 @@ bs_r10_ge25519_cmov8(bs_r10_ge25519_precomp *t, const bs_r10_ge25519_precomp pre
 }
 #endif
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_cmov8_base(bs_r10_ge25519_precomp *t, const int pos, const signed char b)
 {
@@ -5052,7 +5052,7 @@ bs_r10_ge25519_double_scalarmult_vartime(bs_r10_ge25519_p2 *r, const unsigned ch
     }
 }
 
-#ifndef BISCUITS_REF10_COMPACT
+#ifndef BISCUIT_REF10_COMPACT
 static void
 bs_r10_ge25519_scalarmult_base(bs_r10_ge25519_p3 *h, const unsigned char *a)
 {
@@ -5561,4 +5561,4 @@ bs_r10_fe25519_iszero(const bs_r10_fe25519 f)
 #endif
 /* NOLINTEND */
 /* clang-format on */
-#endif /* BISCUITS_REF10 */
+#endif /* BISCUIT_REF10 */

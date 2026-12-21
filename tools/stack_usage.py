@@ -34,7 +34,7 @@ SU_RE = re.compile(r"^[^\t]*:(?P<name>[A-Za-z0-9_.$]+)\t(?P<bytes>\d+)\t")
 def build(cc: str, header: pathlib.Path, tmp: pathlib.Path, flags: list) -> str:
     src = tmp / "stack.c"
     src.write_text(
-        "#define BISCUITS_IMPLEMENTATION\n"
+        "#define BISCUIT_IMPLEMENTATION\n"
         f'#include "{header.resolve()}"\n'
     )
     proc = subprocess.run(
@@ -115,7 +115,7 @@ def deepest(graph: dict, frame: dict) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cc", default="clang")
-    ap.add_argument("--header", default="biscuits.h")
+    ap.add_argument("--header", default="biscuit.h")
     ap.add_argument("--max-bytes", type=int, default=0)
     ap.add_argument("--top", type=int, default=5)
     args = ap.parse_args()

@@ -4,8 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 
 static const uint8_t sample_key[] = {
     0x10, 0x55, 0xc7, 0x50, 0xb1, 0xa1, 0x50, 0x59, 0x37, 0xaf, 0x15,
@@ -87,7 +87,7 @@ int main(void) {
       goto done;
     }
     (void)printf("%s file1: %s\n", operations[i],
-                 decision.kind == BS_DECISION_ALLOW ? "allow" : "deny");
+                 bs_decision_allows(decision) ? "allow" : "deny");
     if (decision.kind != (i == 0U ? BS_DECISION_ALLOW : BS_DECISION_DENY)) {
       goto done;
     }

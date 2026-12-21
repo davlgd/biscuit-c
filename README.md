@@ -1,10 +1,10 @@
-# biscuits.h
+# biscuit-c
 
-biscuits.h verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates authorization policies in C. It targets gateways and embedded applications that need offline decisions with a fixed memory budget.
+biscuit-c verifies [Biscuit](https://www.biscuitsec.org/) tokens and evaluates authorization policies in C. It targets gateways and embedded applications that need offline decisions with a fixed memory budget.
 
 The default Ed25519 build ships as one header and uses the buffer you provide for working storage. The [optional providers](./providers/README.md) support Ed25519 through libsodium and ECDSA P-384 or P-256 through OpenSSL.
 
-**0.10.0 changes the default verifier and extends the [application API](./docs/MIGRATION.md). Rebuild all translation units.** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
+**0.11.0 renames the header and build options. Follow the [migration guide](./docs/MIGRATION.md) and rebuild all translation units.** The project remains experimental. It verifies Ed25519 signatures and loads Datalog block versions 3.0 through 3.3. It cannot issue or attenuate tokens or provide post-quantum protection. Read the [security policy](./SECURITY.md) before choosing a signing algorithm.
 
 The [regular expression engine](./src/125_regex.inc) matches bytes. It omits counted repetitions and named character classes. Check [sample coverage](./tests/conformance/README.md) for the limits of compatibility.
 
@@ -17,8 +17,8 @@ Use a C99 compiler with fixed-width integers and the standard memory functions. 
 Run the [authorization example](./examples/authorize.c) with a sealed token from the official sample suite.
 
 ```bash
-git clone --recurse-submodules https://github.com/davlgd/biscuits.h.git
-cd biscuits.h
+git clone --recurse-submodules https://github.com/davlgd/biscuit-c.git
+cd biscuit-c
 cc -std=c99 -O2 -I. examples/authorize.c -o authorize
 ./authorize
 ```
@@ -34,16 +34,16 @@ If the sample is missing, initialize the [specification submodule](./CONTRIBUTIN
 
 ## Installation
 
-Copy [biscuits.h](./biscuits.h) into your project. Define `BISCUITS_IMPLEMENTATION` in exactly one C source file.
+Copy [biscuit.h](./biscuit.h) into your project. Define `BISCUIT_IMPLEMENTATION` in exactly one C source file.
 
 ```c
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 ```
 
 Include the header normally in other files. Keep the same configuration macros across translation units.
 
-The standard build uses full ref10. Choose `BISCUITS_REF10_COMPACT` for smaller tables or `BISCUITS_TWEETNACL` for the legacy verifier. Review the [migration notes](./docs/MIGRATION.md#upgrade-from-090-to-0100) and [ESP32-C5 measurements](./docs/ESP32-C5.md) before upgrading.
+The standard build uses full ref10. Choose `BISCUIT_REF10_COMPACT` for smaller tables or `BISCUIT_TWEETNACL` for the legacy verifier. Review the [migration notes](./docs/MIGRATION.md#upgrade-from-090-to-0100) and [ESP32-C5 measurements](./docs/ESP32-C5.md) before upgrading.
 
 ## Using the library
 
@@ -51,7 +51,9 @@ Start with `bs_request_default()`. Supply the binary token, a trusted root key a
 
 Call `bs_verify_and_authorize` with a separate writable buffer for each concurrent request. It verifies the chain, checks revocation and evaluates the policy. You can reuse the buffer after the call returns.
 
-**Grant access only when `decision.status == BS_OK` and `decision.kind == BS_DECISION_ALLOW`.** A denial, a missing policy and a revoked token have distinct results. The [example](./examples/authorize.c) shows how to handle errors.
+Call `bs_decision_allows(decision)` to check the complete result. **Grant access only when `decision.status == BS_OK` and `decision.kind == BS_DECISION_ALLOW`.** A denial, a missing policy and a revoked token have distinct results. The [example](./examples/authorize.c) shows how to handle errors.
+
+Use `bs_verify_and_authorize_ex` for the stage and resource names via `bs_strstage` and `bs_strresource`. A nonzero `bs_pressure_shortfall(info.pressure)` is a lower bound for the first failed reservation, in arena bytes or pool slots. It does not predict total storage.
 
 The lower-level `bs_authorize` evaluates an already prepared world. Its separate verdict type uses `BS_VERDICT_ALLOW`. Applications using that route must verify the token and enforce revocation themselves.
 
@@ -71,14 +73,14 @@ These figures describe the generated source. Measure the [compiled object and st
 
 <!-- metrics:begin -->
 ```text
-header        17632 lines
-header       631062 bytes
+header        17721 lines
+header       633664 bytes
 ```
 <!-- metrics:end -->
 
 ## Support
 
-Ask a question or report a bug in [GitHub Issues](https://github.com/davlgd/biscuits.h/issues). For sensitive reports, follow the [private reporting instructions](./SECURITY.md#reporting-a-vulnerability).
+Ask a question or report a bug in [GitHub Issues](https://github.com/davlgd/biscuit-c/issues). For sensitive reports, follow the [private reporting instructions](./SECURITY.md#reporting-a-vulnerability).
 
 ## Contributing
 
@@ -86,4 +88,4 @@ Read the [contribution guide](./CONTRIBUTING.md) for setup, checks and review. C
 
 ## License
 
-biscuits.h uses the [Apache License 2.0](./LICENSE). The [cryptography notes](./SECURITY.md#cryptography) cover public domain code from TweetNaCl and the ISC-licensed ref10 subset of libsodium. Keep the notice in the header.
+biscuit.h uses the [Apache License 2.0](./LICENSE). The [cryptography notes](./SECURITY.md#cryptography) cover public domain code from TweetNaCl and the ISC-licensed ref10 subset of libsodium. Keep the notice in the header.

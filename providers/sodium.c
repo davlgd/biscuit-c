@@ -1,12 +1,12 @@
 /* Optional Ed25519 provider for applications already linking libsodium.
  * Verify ordinary Ed25519 over the concatenation. The multipart API uses
  * Ed25519ph, which is not the algorithm used by Biscuit. */
-#include "biscuits.h"
+#include "biscuit.h"
 #include <sodium.h>
 #include <string.h>
 
-#ifndef BISCUITS_NO_BUNDLED_CRYPTO
-#error "Compile the header and this provider with BISCUITS_NO_BUNDLED_CRYPTO"
+#ifndef BISCUIT_NO_BUNDLED_CRYPTO
+#error "Compile the header and this provider with BISCUIT_NO_BUNDLED_CRYPTO"
 #endif
 
 /* A fixed per-call stack reservation, independent of untrusted input.
