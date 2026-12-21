@@ -32,7 +32,7 @@ The importer selects the upstream C and bytewise little-endian paths, embeds tab
 
 The variable-time double scalar operation handles public verification inputs. Open proofs use a separate fixed-base operation. The adapter clears its local hash context, digest and point after derivation and clears the SHA-512 padding buffer via volatile writes. This does not assure erasure of compiler-generated copies, registers, nested arithmetic frames or caller storage. The host retains responsibility for input and arena contents.
 
-`BISCUITS_NO_BUNDLED_CRYPTO` lets the host provide the two [Ed25519 primitives](./src/10_config.inc). The external build test checks compilation and linkage. The [optional libsodium adapter](./providers/README.md#ed25519-with-libsodium) checks one bounded signed message at a time. Qualify the exact version, build options and resource limits of any external provider you deploy.
+`BISCUIT_NO_BUNDLED_CRYPTO` lets the host provide the two [Ed25519 primitives](./src/10_config.inc). The external build test checks compilation and linkage. The [optional libsodium adapter](./providers/README.md#ed25519-with-libsodium) checks one bounded signed message at a time. Qualify the exact version, build options and resource limits of any external provider you deploy.
 
 ## Evidence and limits
 

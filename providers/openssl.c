@@ -1,5 +1,5 @@
 /* Optional OpenSSL 3 provider. It owns heap allocations outside the arena. */
-#include "biscuits.h"
+#include "biscuit.h"
 #include <string.h>
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
@@ -22,7 +22,7 @@ static curve parameters(bs_alg alg) {
   case BS_ALG_SECP384R1:
     return (curve){"secp384r1", BS_SECP384R1_PUBKEY_LEN, EVP_sha384()};
   case BS_ALG_SECP256R1:
-#ifdef BISCUITS_WITH_P256
+#ifdef BISCUIT_WITH_P256
     return (curve){"prime256v1", BS_SECP256R1_PUBKEY_LEN, EVP_sha256()};
 #else
     return (curve){NULL, 0U, NULL};

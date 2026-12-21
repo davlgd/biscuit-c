@@ -1,10 +1,10 @@
-# Contributing to biscuits.h
+# Contributing to biscuit.h
 
 Start with the [library overview](./README.md). These guidelines apply to contributors and coding agents. Agents also follow [AGENTS.md](./AGENTS.md).
 
 ## Propose a change
 
-Use [GitHub Issues](https://github.com/davlgd/biscuits.h/issues) for design questions and reproducible bugs. Discuss changes to the public API, cryptographic profile or memory model before implementation. Follow the [security policy](./SECURITY.md) for sensitive reports.
+Use [GitHub Issues](https://github.com/davlgd/biscuit-c/issues) for design questions and reproducible bugs. Discuss changes to the public API, cryptographic profile or memory model before implementation. Follow the [security policy](./SECURITY.md) for sensitive reports.
 
 ## Set up the project
 

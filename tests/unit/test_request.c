@@ -2,8 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 #define BS_ASSERT(cond) assert(cond)
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 #include "bs_test.h"
 
 static const uint8_t sample_key[] = {
@@ -29,8 +29,20 @@ static void check_capacity(const bs_request *r, uint8_t *buf, size_t len,
     d = bs_verify_and_authorize_ex(r, buf, capacity - 1U, &info);
     CHECK(d.status == BS_ERR_NOMEM && d.kind == BS_DECISION_ERROR);
     CHECK(info.pressure.resource == BS_RESOURCE_ARENA);
+    CHECK(!bs_decision_allows(d));
+    CHECK(bs_pressure_shortfall(info.pressure) == 1U);
+    CHECK(strcmp(bs_strresource(info.pressure.resource), "arena") == 0);
     CHECK(info.arena_capacity == peak - 1U && info.pressure.required == peak);
     d = bs_verify_and_authorize_ex(r, buf, capacity, &info);
+    CHECK(bs_decision_allows(d));
+    CHECK(strcmp(bs_strstage(info.stage), "complete") == 0);
+    CHECK(bs_pressure_shortfall(info.pressure) == 0U);
+    d.status = BS_ERR_ARGUMENT;
+    CHECK(!bs_decision_allows(d));
+    d.status = BS_OK;
+    d.kind = BS_DECISION_DENY;
+    CHECK(!bs_decision_allows(d));
+    d.kind = BS_DECISION_ALLOW;
     CHECK(d.status == BS_OK && info.stage == BS_STAGE_COMPLETE &&
           info.pressure.resource == BS_RESOURCE_NONE);
   }

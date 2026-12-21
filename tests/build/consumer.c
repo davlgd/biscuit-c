@@ -1,5 +1,5 @@
 /* Link a host translation unit against a separately compiled header. */
-#include "biscuits.h"
+#include "biscuit.h"
 #include <stdlib.h>
 
 int main(void) {

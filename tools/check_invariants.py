@@ -10,7 +10,7 @@ The source scan flags selected pointer arithmetic patterns outside the
 accessor list. It cannot establish bounds or lifetimes. Loop and resource
 budgets also require review.
 
-Usage:  check_invariants.py [--cc clang] [--header biscuits.h]
+Usage:  check_invariants.py [--cc clang] [--header biscuit.h]
 """
 
 import argparse
@@ -101,7 +101,7 @@ INDIRECT_CALL_RE = re.compile(r"\b(?:call|invoke)\b[^\n]*?%[\w.$]+\s*\(")
 def build_object(cc: str, header: pathlib.Path, tmp: pathlib.Path) -> pathlib.Path:
     src = tmp / "unit.c"
     src.write_text(
-        "#define BISCUITS_IMPLEMENTATION\n"
+        "#define BISCUIT_IMPLEMENTATION\n"
         f'#include "{header.resolve()}"\n'
         # The library is header-only; without a reference the compiler may
         # discard everything and the check would pass vacuously.
@@ -144,7 +144,7 @@ def check_recursion(cc: str, header: pathlib.Path, tmp: pathlib.Path) -> list:
     """Invariant 2, from the call graph the compiler itself built."""
     src = tmp / "ir.c"
     src.write_text(
-        "#define BISCUITS_IMPLEMENTATION\n"
+        "#define BISCUIT_IMPLEMENTATION\n"
         f'#include "{header.resolve()}"\n'
     )
     ir = subprocess.run(
@@ -250,7 +250,7 @@ def check_pointer_sites(src_dir: pathlib.Path) -> list:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cc", default="clang")
-    ap.add_argument("--header", default="biscuits.h")
+    ap.add_argument("--header", default="biscuit.h")
     args = ap.parse_args()
 
     header = pathlib.Path(args.header)

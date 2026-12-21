@@ -3,9 +3,9 @@
  * ------------------------------------------------------------------------ */
 
 #define BS_VERSION_MAJOR 0
-#define BS_VERSION_MINOR 10
+#define BS_VERSION_MINOR 11
 #define BS_VERSION_PATCH 0
-#define BS_VERSION_STRING "0.10.0"
+#define BS_VERSION_STRING "0.11.0"
 
 /* ---------------------------------------------------------------------------
  * Status codes
@@ -343,7 +343,7 @@ BS_API BS_MUST_USE bs_status bs_block_print(bs_writer *w, bs_arena *a,
 /* ---------------------------------------------------------------------------
  * Verification
  *
- * With BISCUITS_NO_BUNDLED_CRYPTO you supply the two primitives below; see
+ * With BISCUIT_NO_BUNDLED_CRYPTO you supply the two primitives below; see
  * the note in the configuration section for why they take the message in
  * pieces rather than as one buffer.
  * ------------------------------------------------------------------------ */
@@ -355,7 +355,7 @@ bs_status bs_ed25519_public_from_secret(bs_span seed, uint8_t out[32]);
 #endif
 
 /* Compile the optional provider separately with the same configuration. */
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
 bs_status bs_ec_verify_parts(bs_public_key key, bs_span signature,
                              const bs_span *parts, size_t count);
 bs_status bs_ec_verify_proof(bs_public_key key, bs_span proof);
@@ -941,6 +941,14 @@ typedef struct bs_diagnostics {
   size_t block;          /* zero-based, valid when has_block is set */
   int has_block;
 } bs_diagnostics;
+
+/* Check both fields. The zero initializer and every error refuse access. */
+BS_API BS_MUST_USE int bs_decision_allows(bs_decision decision);
+/* The first unmet reservation only, in bytes for arena or slots for pools.
+ * Zero means no measured shortfall. No arena pointers are retained. */
+BS_API BS_MUST_USE size_t bs_pressure_shortfall(bs_pressure pressure);
+BS_API BS_MUST_USE const char *bs_strstage(bs_stage value);
+BS_API BS_MUST_USE const char *bs_strresource(bs_resource value);
 
 /* Optional diagnostics are overwritten on every call. Keep the output
  * separate from all request data, the arena and callbacks. */

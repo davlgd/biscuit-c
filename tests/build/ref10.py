@@ -7,10 +7,10 @@ import subprocess
 import sys
 
 BUILD = Path("build/ref10")
-LEGACY = "-DBISCUITS_TWEETNACL"
-ENABLE = "-DBISCUITS_REF10"
-COMPACT = "-DBISCUITS_REF10_COMPACT"
-LIMBS = ["-DBISCUITS_REF10_25", "-DBISCUITS_REF10_51"]
+LEGACY = "-DBISCUIT_TWEETNACL"
+ENABLE = "-DBISCUIT_REF10"
+COMPACT = "-DBISCUIT_REF10_COMPACT"
+LIMBS = ["-DBISCUIT_REF10_25", "-DBISCUIT_REF10_51"]
 
 
 def run(*cmd, **kwargs):
@@ -21,21 +21,23 @@ def config(cc):
     def probe(flags, source=""):
         return subprocess.run(
             [cc, "-I.", "-std=c99", *flags, "-x", "c", "-fsyntax-only", "-"],
-            input='#include "biscuits.h"\n' + source, text=True,
+            input='#include "biscuit.h"\n' + source, text=True,
             capture_output=True)
 
     for flags, diagnostic in [
-        ([ENABLE, "-DBISCUITS_NO_BUNDLED_CRYPTO"], "requires bundled"),
+        *[([f"-DBISCUITS_{name}"], "obsolete BISCUITS_") for name in
+          "IMPLEMENTATION STATIC TWEETNACL NO_BUNDLED_CRYPTO REF10 REF10_COMPACT REF10_25 REF10_51 WITH_P256 WITH_P384 H_INCLUDED".split()],
+        ([ENABLE, "-DBISCUIT_NO_BUNDLED_CRYPTO"], "requires bundled"),
         ([ENABLE, *LIMBS], "at most one"),
         ([ENABLE, LIMBS[1], "-U__SIZEOF_INT128__"], "requires a 128-bit"),
         *[([LEGACY, other], "conflicts") for other in
-          [ENABLE, COMPACT, *LIMBS, "-DBISCUITS_NO_BUNDLED_CRYPTO"]],
+          [ENABLE, COMPACT, *LIMBS, "-DBISCUIT_NO_BUNDLED_CRYPTO"]],
     ]:
         result = probe(flags)
         if not result.returncode or diagnostic not in result.stderr:
             sys.exit(f"unexpected configuration result for {flags}: {result.stderr}")
 
-    for flags, symbol in [([], "BS_REF10_FULL"), ([COMPACT], "BISCUITS_REF10")]:
+    for flags, symbol in [([], "BS_REF10_FULL"), ([COMPACT], "BISCUIT_REF10")]:
         result = probe(flags, f"#ifndef {symbol}\n#error missing profile\n#endif\n")
         if result.returncode:
             sys.exit(result.stderr)
@@ -52,7 +54,7 @@ def check_memory(name, flags, clang):
     # the same profile to both object builds and the LLVM call graphs.
     wrapper = BUILD / (name + ".h")
     wrapper.write_text("".join(f"#define {flag[2:]} 1\n" for flag in flags) +
-                       '#include "../../biscuits.h"\n')
+                       '#include "../../biscuit.h"\n')
     for tool, extra in [("check_invariants", []), ("stack_usage", ["--max-bytes", "8192"])]:
         run(sys.executable, f"tools/{tool}.py", "--header", wrapper, "--cc", clang, *extra)
 
@@ -82,7 +84,7 @@ def main():
     if args.task == "modes":
         config(args.cc)
     impl = BUILD / "implementation.c"
-    impl.write_text('#define BISCUITS_IMPLEMENTATION\n#include <biscuits.h>\n')
+    impl.write_text('#define BISCUIT_IMPLEMENTATION\n#include <biscuit.h>\n')
     profiles = [("legacy", [LEGACY])]
     for width in LIMBS:
         for compact in (False, True):

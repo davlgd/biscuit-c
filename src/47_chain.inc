@@ -148,7 +148,7 @@ static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
     if ((allowed & BS_ALLOW_P256) == 0U) {
       return BS_ERR_DISABLED;
     }
-#ifdef BISCUITS_WITH_P256
+#ifdef BISCUIT_WITH_P256
     return BS_OK;
 #else
     return BS_ERR_UNSUPPORTED;
@@ -157,7 +157,7 @@ static bs_status bs_algorithm_status(bs_alg alg, unsigned int allowed) {
     if ((allowed & BS_ALLOW_P384) == 0U) {
       return BS_ERR_DISABLED;
     }
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
     return BS_OK;
 #else
     return BS_ERR_UNSUPPORTED;
@@ -187,7 +187,7 @@ static bs_status bs_verify_parts(bs_public_key key, bs_span sig,
   if (key.alg == BS_ALG_ED25519) {
     return bs_ed25519_verify_parts(key.key, sig, parts, count);
   }
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
   if (bs_algorithm_status(key.alg, BS_KNOWN_ALGORITHMS) == BS_OK) {
     return bs_ec_verify_parts(key, sig, parts, count);
   }
@@ -270,7 +270,7 @@ static bs_status bs_verify_chain(const bs_token *t, bs_public_key root_key) {
    * the token was not truncated: lopping off the final block would leave a
    * proof that belongs to a key no longer in the chain. */
   if (current.alg != BS_ALG_ED25519) {
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
     return bs_ec_verify_proof(current, t->proof);
 #else
     return BS_ERR_UNSUPPORTED;

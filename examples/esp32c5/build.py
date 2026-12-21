@@ -11,9 +11,9 @@ ROOT = HERE.parents[1]
 OUT = ROOT / "build/esp32c5"
 SAMPLES = ROOT / "vendor/biscuit-spec/samples/current"
 PROFILES = {
-    "legacy": ["BISCUITS_TWEETNACL"],
+    "legacy": ["BISCUIT_TWEETNACL"],
     "full": [],
-    "compact": ["BISCUITS_REF10", "BISCUITS_REF10_COMPACT"],
+    "compact": ["BISCUIT_REF10", "BISCUIT_REF10_COMPACT"],
 }
 EXPECTED = {
     "test020_sealed.bc": "5e082ea00d18d2c2a03a13456b3bf30f4da2f1953c42cf450b81e7cfc9b7a67c",
@@ -37,7 +37,7 @@ def prepare(profile):
     main.mkdir(parents=True, exist_ok=True)
     for name in ("CMakeLists.txt", "sdkconfig.defaults"):
         put(project / name, (HERE / name).read_bytes())
-    for path in (ROOT / "biscuits.h", HERE / "probe.c"):
+    for path in (ROOT / "biscuit.h", HERE / "probe.c"):
         put(main / path.name, path.read_bytes())
     put(main / "CMakeLists.txt", (HERE / "main.cmake").read_bytes())
     lines = [f'#define PROFILE "{profile}"',
@@ -66,7 +66,7 @@ def build(profile):
     info = {
         "profile": profile,
         "samples": EXPECTED,
-        "header": digest(project / "main/biscuits.h"),
+        "header": digest(project / "main/biscuit.h"),
         "config": digest(project / "sdkconfig"),
         "elf": digest(project / "build/bs09.elf"),
         "image": digest(image),

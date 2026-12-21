@@ -101,7 +101,7 @@ static void bs_sha512_final(bs_sha512 *h, uint8_t out[BS_SHA512_DIGEST]) {
   }
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 /* Is the signature's S half a canonically reduced scalar, that is S < L?
  *
  * It has to be checked, and this cost the project a real defect. L*B is the
@@ -188,7 +188,7 @@ static int bs_point_is_small_order(bs_na_gf *q) {
 static bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
                                          const bs_span *parts,
                                          size_t part_count) {
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
   bs_r10_ge25519_p3 a;
   bs_r10_ge25519_p2 point;
 #else
@@ -214,7 +214,7 @@ static bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
     }
     total += parts[i].n;
   }
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
   /* The strict checks follow libsodium 1.0.22's detached verifier.
    * In particular, require a canonical public key and reject small-order R. */
   if (!bs_r10_sc25519_is_canonical(s.p) ||
@@ -238,7 +238,7 @@ static bs_status bs_ed25519_verify_parts(bs_span pubkey, bs_span sig,
     bs_sha512_update(&sha, parts[i]);
   }
   bs_sha512_final(&sha, h);
-#ifdef BISCUITS_REF10
+#ifdef BISCUIT_REF10
   bs_r10_sc25519_reduce(h);
   bs_r10_ge25519_double_scalarmult_vartime(&point, h, &a, s.p);
   bs_r10_ge25519_tobytes(t, &point);

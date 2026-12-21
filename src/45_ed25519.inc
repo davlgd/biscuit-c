@@ -48,13 +48,13 @@ typedef bs_na_i64 bs_na_gf[16];
 static const bs_na_gf
   bs_na_gf0,
   bs_na_gf1 = {1},
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
   bs_na_D = {0x78a3, 0x1359, 0x4dca, 0x75eb, 0xd8ab, 0x4141, 0x0a4d, 0x0070, 0xe898, 0x7779, 0x4079, 0x8cc7, 0xfe73, 0x2b6f, 0x6cee, 0x5203},
 #endif
   bs_na_D2 = {0xf159, 0x26b2, 0x9b94, 0xebd6, 0xb156, 0x8283, 0x149a, 0x00e0, 0xd130, 0xeef3, 0x80f2, 0x198e, 0xfce7, 0x56df, 0xd9dc, 0x2406},
   bs_na_X = {0xd51a, 0x8f25, 0x2d60, 0xc956, 0xa7b2, 0x9525, 0xc760, 0x692c, 0xdc5c, 0xfdd6, 0xe231, 0xc0a4, 0x53fe, 0xcd6e, 0x36d3, 0x2169},
   bs_na_Y = {0x6658, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666, 0x6666};
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static const bs_na_gf bs_na_I = {0xa0b0, 0x4a0e, 0x1b27, 0xc4ee, 0xe478, 0xad2f, 0x1806, 0x2f43, 0xd7a7, 0x3dfb, 0x0099, 0x2b4d, 0xdf0b, 0x4fc1, 0x2480, 0x2b83};
 #endif
 #endif
@@ -142,7 +142,7 @@ static void bs_na_pack25519(bs_na_u8 *o,const bs_na_gf n)
   }
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static int bs_na_neq25519(const bs_na_gf a, const bs_na_gf b)
 {
   bs_na_u8 c[32],d[32];
@@ -159,7 +159,7 @@ static bs_na_u8 bs_na_par25519(const bs_na_gf a)
   return d[0]&1;
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static void bs_na_unpack25519(bs_na_gf o, const bs_na_u8 *n)
 {
   int i;
@@ -208,7 +208,7 @@ static void bs_na_inv25519(bs_na_gf o,const bs_na_gf i)
   BS_NA_FOR(a,16) o[a]=c[a];
 }
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static void bs_na_pow2523(bs_na_gf o,const bs_na_gf i)
 {
   bs_na_gf c;
@@ -371,7 +371,7 @@ static void bs_na_scalarbase(bs_na_gf p[4],const bs_na_u8 *s)
 }
 #endif
 
-#ifndef BISCUITS_REF10
+#ifndef BISCUIT_REF10
 static const bs_na_u64 bs_na_L[32] = {0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10};
 
 static void bs_na_modL(bs_na_u8 *r,bs_na_i64 x[64])

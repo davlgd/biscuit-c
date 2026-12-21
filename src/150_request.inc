@@ -1,3 +1,75 @@
+BS_API int bs_decision_allows(bs_decision decision) {
+  return decision.status == BS_OK && decision.kind == BS_DECISION_ALLOW;
+}
+
+BS_API size_t bs_pressure_shortfall(bs_pressure pressure) {
+  if (pressure.resource == BS_RESOURCE_NONE ||
+      pressure.required <= pressure.capacity) {
+    return 0U;
+  }
+  return pressure.required - pressure.capacity;
+}
+
+BS_API const char *bs_strstage(bs_stage value) {
+  switch (value) {
+  case BS_STAGE_INPUT:
+    return "input";
+  case BS_STAGE_PARSE:
+    return "parse";
+  case BS_STAGE_VERIFY:
+    return "verify";
+  case BS_STAGE_REVOCATION:
+    return "revocation";
+  case BS_STAGE_TABLES:
+    return "tables";
+  case BS_STAGE_POOLS:
+    return "pools";
+  case BS_STAGE_FACTS:
+    return "facts";
+  case BS_STAGE_LOGIC:
+    return "logic";
+  case BS_STAGE_CONTEXT:
+    return "context";
+  case BS_STAGE_POLICY:
+    return "policy";
+  case BS_STAGE_EVALUATE:
+    return "evaluate";
+  case BS_STAGE_COMPLETE:
+    return "complete";
+  }
+  return "unknown";
+}
+
+BS_API const char *bs_strresource(bs_resource value) {
+  switch (value) {
+  case BS_RESOURCE_NONE:
+    return "none";
+  case BS_RESOURCE_ARENA:
+    return "arena";
+  case BS_RESOURCE_TERMS:
+    return "terms";
+  case BS_RESOURCE_OPS:
+    return "ops";
+  case BS_RESOURCE_EXPRS:
+    return "exprs";
+  case BS_RESOURCE_PREDS:
+    return "preds";
+  case BS_RESOURCE_PARAMS:
+    return "params";
+  case BS_RESOURCE_FACTS:
+    return "facts";
+  case BS_RESOURCE_RULES:
+    return "rules";
+  case BS_RESOURCE_CHECKS:
+    return "checks";
+  case BS_RESOURCE_POLICIES:
+    return "policies";
+  case BS_RESOURCE_SYMBOLS:
+    return "symbols";
+  }
+  return "unknown";
+}
+
 /* One request owns its entire arena. No view escapes this call. */
 BS_API bs_request bs_request_default(void) {
   bs_request r = {0};
@@ -38,7 +110,7 @@ static bs_status bs_request_externs(const bs_request *r, bs_world *w,
 }
 
 static int bs_record_size(size_t n) {
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
   return n >= 8U && n <= BS_EC_MAX_DER;
 #else
   return n == BS_ED25519_SIG_LEN;
@@ -215,7 +287,7 @@ static bs_status bs_request_evaluate(const bs_request *r, bs_arena *a,
         return BS_OK;
       }
     }
-#ifdef BISCUITS_WITH_P384
+#ifdef BISCUIT_WITH_P384
     {
       bs_public_key signer = i == 0U ? r->root : token.blocks[i - 1U].next_key;
       if (signer.alg != BS_ALG_ED25519) {

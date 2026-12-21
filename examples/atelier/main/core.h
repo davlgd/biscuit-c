@@ -8,8 +8,8 @@
 
 #define BS_PARSE_SCRATCH 32
 #define BS_RE_MAX_INSTS 64
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 #include "atelier_key.h"
 
 enum { TEXT = 2048, CAPACITY = 32768, MAX_IDS = 16, ID_LEN = 64, REPLY = 384 };

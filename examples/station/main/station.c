@@ -8,9 +8,9 @@
 
 #define BS_PARSE_SCRATCH 32
 #define BS_RE_MAX_INSTS 64
-#define BISCUITS_REF10
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_REF10
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 #include "public.h"
 
 enum {

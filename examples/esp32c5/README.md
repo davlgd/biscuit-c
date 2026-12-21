@@ -1,6 +1,6 @@
 # ESP32-C5 qualification harness
 
-This example measures end-to-end Biscuit authorization in three standalone builds. ESP-IDF and Python are build tools for the example. Consumers still need only [biscuits.h](../../biscuits.h). The application does not associate with an access point, request credentials, start a public service or send network traffic outside the device.
+This example measures end-to-end Biscuit authorization in three standalone builds. ESP-IDF and Python are build tools for the example. Consumers still need only [biscuit.h](../../biscuit.h). The application does not associate with an access point, request credentials, start a public service or send network traffic outside the device.
 
 ## Build and validate the images
 

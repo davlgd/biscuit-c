@@ -19,7 +19,7 @@ def manifests():
         project = OUT / profile
         info = json.loads((project / "manifest.json").read_text())
         paths = {
-            "header": ROOT / "biscuits.h",
+            "header": ROOT / "biscuit.h",
             "source": HERE / "probe.c",
             "fixtures": project / "main/fixtures.h",
             "config": project / "sdkconfig",
@@ -32,7 +32,7 @@ def manifests():
                 info["bytes"] != paths["image"].stat().st_size or
                 any(info[key] != digest(path) for key, path in paths.items()) or
                 bytes.fromhex(info["elf"]) not in paths["image"].read_bytes() or
-                digest(project / "main/biscuits.h") != info["header"] or
+                digest(project / "main/biscuit.h") != info["header"] or
                 digest(project / "main/probe.c") != info["source"]):
             raise ValueError(f"{profile}: stale build or mismatched manifest")
         result[profile] = info

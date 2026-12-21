@@ -4,12 +4,12 @@ The default header is self-contained. Enable a provider explicitly and run its t
 
 ## Ed25519 with libsodium
 
-Use [sodium.c](./sodium.c) if you already link libsodium. For a faster standalone build, see [bundled ref10](../docs/MIGRATION.md#upgrade-from-070-to-080). Install libsodium development files and pkg-config. Use the same configuration for all translation units. Only the application defines `BISCUITS_IMPLEMENTATION`.
+Use [sodium.c](./sodium.c) if you already link libsodium. For a faster standalone build, see [bundled ref10](../docs/MIGRATION.md#upgrade-from-070-to-080). Install libsodium development files and pkg-config. Use the same configuration for all translation units. Only the application defines `BISCUIT_IMPLEMENTATION`.
 
 ```sh
 mkdir -p build
 pkg-config --modversion libsodium
-cc -std=c99 -O2 -fno-strict-aliasing -I. -DBISCUITS_NO_BUNDLED_CRYPTO \
+cc -std=c99 -O2 -fno-strict-aliasing -I. -DBISCUIT_NO_BUNDLED_CRYPTO \
   $(pkg-config --cflags libsodium) examples/authorize.c providers/sodium.c \
   $(pkg-config --libs libsodium) -o build/authorize-sodium
 ./build/authorize-sodium
@@ -24,7 +24,7 @@ A message above capacity returns `BS_ERR_LIMIT`. Initialization and proof deriva
 
 ## ECDSA with OpenSSL 3
 
-Use [openssl.c](./openssl.c) for ECDSA P-384 with SHA-384 and optional P-256 with SHA-256. The default [header](../biscuits.h) has no OpenSSL dependency. P-384 is classical cryptography. Choosing this profile does not provide post-quantum protection.
+Use [openssl.c](./openssl.c) for ECDSA P-384 with SHA-384 and optional P-256 with SHA-256. The default [header](../biscuit.h) has no OpenSSL dependency. P-384 is classical cryptography. Choosing this profile does not provide post-quantum protection.
 
 ### Build and test
 
@@ -37,9 +37,9 @@ make provider-full
 make provider-reference
 ```
 
-Compile [the provider](./openssl.c) separately, link libcrypto and define `BISCUITS_WITH_P384` for every translation unit including the provider. See the [Makefile](../Makefile) for compiler flags. Keep `BISCUITS_IMPLEMENTATION` in one application file.
+Compile [the provider](./openssl.c) separately, link libcrypto and define `BISCUIT_WITH_P384` for every translation unit including the provider. See the [Makefile](../Makefile) for compiler flags. Keep `BISCUIT_IMPLEMENTATION` in one application file.
 
-The `provider` target enables P-384. The `provider-full` target adds `BISCUITS_WITH_P256` for interoperability. Apply that flag consistently in addition to `BISCUITS_WITH_P384`. Building the full provider does not change the default request policy.
+The `provider` target enables P-384. The `provider-full` target adds `BISCUIT_WITH_P256` for interoperability. Apply that flag consistently in addition to `BISCUIT_WITH_P384`. Building the full provider does not change the default request policy.
 
 ### Choose a profile
 

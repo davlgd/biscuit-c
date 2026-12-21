@@ -1,7 +1,7 @@
-#endif /* BISCUITS_IMPLEMENTATION */
+#endif /* BISCUIT_IMPLEMENTATION */
 
 #ifdef __cplusplus
 } /* extern "C" */
 #endif
 
-#endif /* BISCUITS_H_INCLUDED */
+#endif /* BISCUIT_H_INCLUDED */

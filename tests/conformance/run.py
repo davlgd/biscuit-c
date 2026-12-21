@@ -4,7 +4,7 @@
 Each suite ships binary tokens and expected outcomes. This runner drives
 it through a *shim* -- a small program that speaks the protocol described in
 tests/conformance/README.md. The shim is the only implementation-specific
-part, so the same runner scores biscuits.h, biscuit-rust, or anything else.
+part, so the same runner scores biscuit.h, biscuit-rust, or anything else.
 
 Scoring is tiered. An implementation that decodes tokens but cannot yet
 authorize them scores on the decode and signature tiers rather than reporting

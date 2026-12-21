@@ -1,5 +1,5 @@
 /*
- * biscuits.h -- Biscuit authorization tokens in a single C99 header.
+ * biscuit.h -- Biscuit authorization tokens in a single C99 header.
  *
  * Copyright 2026 davlgd
  * Licensed under the Apache License, Version 2.0. See LICENSE.
@@ -14,8 +14,8 @@
  * ---------------------------------------------------------------------------
  * Drop this file in your project. In exactly one translation unit:
  *
- *     #define BISCUITS_IMPLEMENTATION
- *     #include "biscuits.h"
+ *     #define BISCUIT_IMPLEMENTATION
+ *     #include "biscuit.h"
  *
  * Everywhere else, include it plain.
  *
@@ -35,8 +35,17 @@
  * Experimental. Read SECURITY.md before integrating this header.
  */
 
-#ifndef BISCUITS_H_INCLUDED
-#define BISCUITS_H_INCLUDED
+#if defined(BISCUITS_IMPLEMENTATION) || defined(BISCUITS_STATIC) ||            \
+    defined(BISCUITS_TWEETNACL) || defined(BISCUITS_NO_BUNDLED_CRYPTO) ||      \
+    defined(BISCUITS_REF10) || defined(BISCUITS_REF10_COMPACT) ||              \
+    defined(BISCUITS_REF10_25) || defined(BISCUITS_REF10_51) ||                \
+    defined(BISCUITS_WITH_P256) || defined(BISCUITS_WITH_P384) ||              \
+    defined(BISCUITS_H_INCLUDED)
+#error "obsolete BISCUITS_ option: migrate every unit to BISCUIT_ and biscuit.h"
+#endif
+
+#ifndef BISCUIT_H_INCLUDED
+#define BISCUIT_H_INCLUDED
 
 #include <stddef.h>
 #include <stdint.h>

@@ -1,4 +1,4 @@
-#ifdef BISCUITS_IMPLEMENTATION
+#ifdef BISCUIT_IMPLEMENTATION
 
 /* The entire libc surface of this library. Invariant 5.
  *

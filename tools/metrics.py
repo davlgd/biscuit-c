@@ -32,7 +32,7 @@ def measure(cc: str, header: pathlib.Path) -> dict:
         tmp = pathlib.Path(d)
         src = tmp / "size.c"
         src.write_text(
-            "#define BISCUITS_IMPLEMENTATION\n"
+            "#define BISCUIT_IMPLEMENTATION\n"
             f'#include "{header.resolve()}"\n'
         )
         obj = tmp / "size.o"
@@ -60,7 +60,7 @@ def render(m: dict) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cc", default="cc")
-    ap.add_argument("--header", default=str(ROOT / "biscuits.h"))
+    ap.add_argument("--header", default=str(ROOT / "biscuit.h"))
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")

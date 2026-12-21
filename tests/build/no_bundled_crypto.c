@@ -7,9 +7,9 @@
  * test is the seam, not the arithmetic.
  */
 
-#define BISCUITS_NO_BUNDLED_CRYPTO
-#define BISCUITS_IMPLEMENTATION
-#include "biscuits.h"
+#define BISCUIT_NO_BUNDLED_CRYPTO
+#define BISCUIT_IMPLEMENTATION
+#include "biscuit.h"
 
 #include <string.h>
 
