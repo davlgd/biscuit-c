@@ -2,11 +2,11 @@
 import unittest
 import zlib
 
-from report import ORDER, decode
+from report import ORDER, VERSION, decode
 
 
 INFO = {"profile": "full", "elf": "a" * 64}
-BEGIN = "BS09 BEGIN full 0.10.0 " + INFO["elf"]
+BEGIN = f"BS09 BEGIN full {VERSION} " + INFO["elf"]
 
 
 def record(phase, token, *, count=80, peak=22400, udp=None, overlap=None):
@@ -34,6 +34,7 @@ class ReportTest(unittest.TestCase):
     def test_session(self):
         for lines in (self.lines[1:], self.lines[:-1], self.lines + self.lines,
                       self.lines[:2] + ["ESP-ROM:esp32c5"] + self.lines[2:],
+                      [BEGIN.replace(VERSION, "0.10.0")] + self.lines[1:],
                       [BEGIN.replace("full", "compact")] + self.lines[1:],
                       [BEGIN[:-1] + "b"] + self.lines[1:]):
             with self.assertRaises(ValueError):
