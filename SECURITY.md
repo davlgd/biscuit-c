@@ -37,3 +37,5 @@ The variable-time double scalar operation handles public verification inputs. Op
 ## Evidence and limits
 
 The [checks](./CONTRIBUTING.md#check-your-change) include RFC 8032 cases, runtime diagnostics and short [fuzzing runs](./fuzz/README.md). Sample agreement does not certify the full protocol. The repository makes no claim of independent certification, continuous fuzzing, formal verification or constant-time execution.
+
+The [single-header ECDSA provider](./providers/README.md#single-header-ecdsa) imports pinned micro-ecc and BearSSL code. Review upstream changes and regenerate the import before upgrading. Keep open proofs confidential and account for stack use on the target.

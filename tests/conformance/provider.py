@@ -31,6 +31,12 @@ def main():
             for record in records:
                 shim.expect(path, key, code, flags + ["--revoked", record], "revoked")
             print("  REFERENCE", alg, name, "decision and revocation matched")
+            if name == "open":
+                # In these reference tokens the final field is the open proof.
+                wrong = bytearray(path.read_bytes())
+                wrong[-1] ^= 1
+                path.write_bytes(wrong)
+                shim.expect(path, key, code, flags, "signature")
             seen.add((alg, name))
     names = ("open", "sealed", "mixed", "mixed-sealed")
     if seen != {(alg, name) for alg in ("384", "256") for name in names}:
